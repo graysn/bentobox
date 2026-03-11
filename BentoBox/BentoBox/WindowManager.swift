@@ -83,17 +83,27 @@ class WindowManager {
     }
 
     /// Move and resize a window to the given frame.
+    /// Uses the double-set pattern (size → position → size) from Rectangle.app
+    /// because macOS constrains window sizes to fit the current display. Setting
+    /// size first, then position (which may move it to another display), then
+    /// size again ensures correct dimensions on the target display.
     func moveAndResize(window: ManagedWindow, to frame: CGRect) {
         guard let axWindow = window.axWindow else { return }
 
-        // Convert from screen coordinates (origin top-left for CG) to AX coordinates
         var position = CGPoint(x: frame.origin.x, y: frame.origin.y)
         var size = CGSize(width: frame.width, height: frame.height)
 
+        // First size set — may be constrained by current display
+        if let sizeValue = AXValueCreate(.cgSize, &size) {
+            AXUIElementSetAttributeValue(axWindow, kAXSizeAttribute as CFString, sizeValue)
+        }
+
+        // Move to target position (possibly a different display)
         if let positionValue = AXValueCreate(.cgPoint, &position) {
             AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, positionValue)
         }
 
+        // Second size set — now on the correct display, apply final size
         if let sizeValue = AXValueCreate(.cgSize, &size) {
             AXUIElementSetAttributeValue(axWindow, kAXSizeAttribute as CFString, sizeValue)
         }
