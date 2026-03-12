@@ -5,6 +5,7 @@ class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     private let onComplete: () -> Void
     private var accessibilityCheckTimer: Timer?
     private var grantButton: NSButton?
+    private var statusImageView: NSImageView?
     private var statusLabel: NSTextField?
     private var continueButton: NSButton?
 
@@ -12,12 +13,14 @@ class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         self.onComplete = onComplete
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 380),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        window.title = "Welcome to BentoBox"
+        window.title = ""
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.center()
         window.isMovableByWindowBackground = true
 
@@ -30,139 +33,152 @@ class WelcomeWindowController: NSWindowController, NSWindowDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+        fatalError()
     }
 
-    // MARK: - UI Setup
+    // MARK: - UI
 
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
-        contentView.wantsLayer = true
 
-        let container = NSStackView()
-        container.orientation = .vertical
-        container.alignment = .centerX
-        container.spacing = 16
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.edgeInsets = NSEdgeInsets(top: 32, left: 40, bottom: 32, right: 40)
-        contentView.addSubview(container)
-
-        NSLayoutConstraint.activate([
-            container.topAnchor.constraint(equalTo: contentView.topAnchor),
-            container.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            container.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-        ])
-
-        // App icon using SF Symbol
-        let iconView = NSImageView()
-        if let image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "BentoBox") {
-            let config = NSImage.SymbolConfiguration(pointSize: 56, weight: .light)
-            iconView.image = image.withSymbolConfiguration(config)
+        // Icon
+        let iconView = NSImageView(frame: .zero)
+        if let img = NSImage(systemSymbolName: "square.grid.2x2.fill", accessibilityDescription: "BentoBox") {
+            let config = NSImage.SymbolConfiguration(pointSize: 48, weight: .light)
+            iconView.image = img.withSymbolConfiguration(config)
+            iconView.contentTintColor = .controlAccentColor
         }
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            iconView.widthAnchor.constraint(equalToConstant: 72),
-            iconView.heightAnchor.constraint(equalToConstant: 72),
-        ])
-        container.addArrangedSubview(iconView)
 
         // Title
-        let titleLabel = NSTextField(labelWithString: "BentoBox")
-        titleLabel.font = .systemFont(ofSize: 28, weight: .bold)
-        titleLabel.alignment = .center
-        container.addArrangedSubview(titleLabel)
+        let title = NSTextField(labelWithString: "Welcome to BentoBox")
+        title.font = .systemFont(ofSize: 24, weight: .bold)
+        title.alignment = .center
+        title.translatesAutoresizingMaskIntoConstraints = false
 
         // Description
-        let descLabel = NSTextField(wrappingLabelWithString:
-            "BentoBox automatically arranges your windows into a clean grid layout, like a bento box. Click the grid icon in your menu bar to get started.")
-        descLabel.font = .systemFont(ofSize: 13)
-        descLabel.alignment = .center
-        descLabel.textColor = .secondaryLabelColor
-        descLabel.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            descLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 380),
-        ])
-        container.addArrangedSubview(descLabel)
+        let desc = NSTextField(wrappingLabelWithString:
+            "Automatically arrange your windows into clean grid layouts.\nClick the grid icon in your menu bar to get started.")
+        desc.font = .systemFont(ofSize: 13)
+        desc.alignment = .center
+        desc.textColor = .secondaryLabelColor
+        desc.translatesAutoresizingMaskIntoConstraints = false
 
-        // Spacer
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.heightAnchor.constraint(equalToConstant: 8).isActive = true
-        container.addArrangedSubview(spacer)
+        // Accessibility box
+        let box = NSBox()
+        box.boxType = .custom
+        box.cornerRadius = 8
+        box.borderColor = .separatorColor
+        box.borderWidth = 1
+        box.fillColor = .windowBackgroundColor
+        box.titlePosition = .noTitle
+        box.translatesAutoresizingMaskIntoConstraints = false
 
-        // Accessibility section
-        let accessibilityBox = NSBox()
-        accessibilityBox.boxType = .custom
-        accessibilityBox.cornerRadius = 10
-        accessibilityBox.borderColor = .separatorColor
-        accessibilityBox.borderWidth = 1
-        accessibilityBox.fillColor = NSColor.controlBackgroundColor
-        accessibilityBox.titlePosition = .noTitle
-        accessibilityBox.translatesAutoresizingMaskIntoConstraints = false
-
-        let boxStack = NSStackView()
-        boxStack.orientation = .vertical
-        boxStack.alignment = .centerX
-        boxStack.spacing = 12
-        boxStack.translatesAutoresizingMaskIntoConstraints = false
-        boxStack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
-        accessibilityBox.contentView = boxStack
+        let boxContent = NSView()
+        boxContent.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(boxContent)
 
         let accessTitle = NSTextField(labelWithString: "Accessibility Permission Required")
         accessTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-        boxStack.addArrangedSubview(accessTitle)
+        accessTitle.translatesAutoresizingMaskIntoConstraints = false
 
         let accessDesc = NSTextField(wrappingLabelWithString:
-            "BentoBox needs Accessibility access to move and resize your windows.")
-        accessDesc.font = .systemFont(ofSize: 12)
-        accessDesc.alignment = .center
+            "BentoBox needs Accessibility access to move and resize windows.")
+        accessDesc.font = .systemFont(ofSize: 11)
         accessDesc.textColor = .secondaryLabelColor
         accessDesc.translatesAutoresizingMaskIntoConstraints = false
-        accessDesc.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
-        boxStack.addArrangedSubview(accessDesc)
 
-        // Status indicator
+        let statusIcon = NSImageView(frame: .zero)
+        statusIcon.translatesAutoresizingMaskIntoConstraints = false
+        self.statusImageView = statusIcon
+
         let status = NSTextField(labelWithString: "")
-        status.font = .systemFont(ofSize: 12, weight: .medium)
-        status.alignment = .center
+        status.font = .systemFont(ofSize: 11, weight: .medium)
+        status.translatesAutoresizingMaskIntoConstraints = false
         self.statusLabel = status
-        boxStack.addArrangedSubview(status)
 
-        // Grant access button
-        let grant = NSButton(title: "Grant Accessibility Access...", target: self, action: #selector(grantAccessibility))
+        let grant = NSButton(title: "Grant Access...", target: self, action: #selector(grantAccessibility))
         grant.bezelStyle = .rounded
-        grant.controlSize = .large
+        grant.translatesAutoresizingMaskIntoConstraints = false
         self.grantButton = grant
-        boxStack.addArrangedSubview(grant)
 
-        NSLayoutConstraint.activate([
-            accessibilityBox.widthAnchor.constraint(equalToConstant: 400),
-        ])
-        container.addArrangedSubview(accessibilityBox)
-
-        // Spacer
-        let spacer2 = NSView()
-        spacer2.translatesAutoresizingMaskIntoConstraints = false
-        spacer2.heightAnchor.constraint(equalToConstant: 4).isActive = true
-        container.addArrangedSubview(spacer2)
+        boxContent.addSubview(accessTitle)
+        boxContent.addSubview(accessDesc)
+        boxContent.addSubview(statusIcon)
+        boxContent.addSubview(status)
+        boxContent.addSubview(grant)
 
         // Continue button
         let continueBtn = NSButton(title: "Get Started", target: self, action: #selector(continueAction))
         continueBtn.bezelStyle = .rounded
         continueBtn.controlSize = .large
         continueBtn.keyEquivalent = "\r"
+        continueBtn.translatesAutoresizingMaskIntoConstraints = false
         self.continueButton = continueBtn
-        container.addArrangedSubview(continueBtn)
+
+        contentView.addSubview(iconView)
+        contentView.addSubview(title)
+        contentView.addSubview(desc)
+        contentView.addSubview(box)
+        contentView.addSubview(continueBtn)
+
+        NSLayoutConstraint.activate([
+            // Icon
+            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 36),
+            iconView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 56),
+            iconView.heightAnchor.constraint(equalToConstant: 56),
+
+            // Title
+            title.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 12),
+            title.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+
+            // Description
+            desc.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
+            desc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 40),
+            desc.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -40),
+
+            // Accessibility box
+            box.topAnchor.constraint(equalTo: desc.bottomAnchor, constant: 20),
+            box.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 30),
+            box.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -30),
+
+            // Box content
+            boxContent.topAnchor.constraint(equalTo: box.topAnchor, constant: 12),
+            boxContent.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 16),
+            boxContent.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -16),
+            boxContent.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
+
+            accessTitle.topAnchor.constraint(equalTo: boxContent.topAnchor),
+            accessTitle.leadingAnchor.constraint(equalTo: boxContent.leadingAnchor),
+
+            accessDesc.topAnchor.constraint(equalTo: accessTitle.bottomAnchor, constant: 4),
+            accessDesc.leadingAnchor.constraint(equalTo: boxContent.leadingAnchor),
+            accessDesc.trailingAnchor.constraint(equalTo: boxContent.trailingAnchor),
+
+            statusIcon.topAnchor.constraint(equalTo: accessDesc.bottomAnchor, constant: 10),
+            statusIcon.leadingAnchor.constraint(equalTo: boxContent.leadingAnchor),
+            statusIcon.widthAnchor.constraint(equalToConstant: 14),
+            statusIcon.heightAnchor.constraint(equalToConstant: 14),
+
+            status.centerYAnchor.constraint(equalTo: statusIcon.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: statusIcon.trailingAnchor, constant: 4),
+
+            grant.centerYAnchor.constraint(equalTo: statusIcon.centerYAnchor),
+            grant.trailingAnchor.constraint(equalTo: boxContent.trailingAnchor),
+            grant.bottomAnchor.constraint(equalTo: boxContent.bottomAnchor),
+
+            // Continue
+            continueBtn.topAnchor.constraint(equalTo: box.bottomAnchor, constant: 20),
+            continueBtn.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            continueBtn.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -24),
+        ])
     }
 
     // MARK: - Accessibility
 
     @objc private func grantAccessibility() {
-        // This triggers the system prompt and opens System Settings
         AccessibilityHelper.checkAndRequestPermission()
-
-        // Start polling for permission grant
         startAccessibilityPolling()
     }
 
@@ -177,30 +193,33 @@ class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         let granted = AccessibilityHelper.isAccessibilityEnabled()
 
         if granted {
-            statusLabel?.stringValue = "Accessibility access granted"
+            statusLabel?.stringValue = "Access granted"
             statusLabel?.textColor = .systemGreen
+            if let img = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) {
+                statusImageView?.image = img
+                statusImageView?.contentTintColor = .systemGreen
+            }
             grantButton?.isHidden = true
             continueButton?.title = "Get Started"
             accessibilityCheckTimer?.invalidate()
             accessibilityCheckTimer = nil
         } else {
-            statusLabel?.stringValue = "Not yet granted"
+            statusLabel?.stringValue = "Not granted"
             statusLabel?.textColor = .systemOrange
+            if let img = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: nil) {
+                statusImageView?.image = img
+                statusImageView?.contentTintColor = .systemOrange
+            }
             grantButton?.isHidden = false
             continueButton?.title = "Skip for Now"
         }
     }
 
-    // MARK: - Actions
-
     @objc private func continueAction() {
         accessibilityCheckTimer?.invalidate()
         accessibilityCheckTimer = nil
         window?.close()
-        onComplete()
     }
-
-    // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
         accessibilityCheckTimer?.invalidate()

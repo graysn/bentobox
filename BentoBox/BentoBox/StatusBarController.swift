@@ -1,40 +1,116 @@
 import Cocoa
 
-class StatusBarController {
+class StatusBarController: NSObject {
 
     private let statusItem: NSStatusItem
     private let windowManager = WindowManager()
     private let screenManager = ScreenManager()
     private let layoutEngine = LayoutEngine()
 
-    init() {
+    /// Set by AppDelegate after creation.
+    var editController: InteractiveEditController?
+
+    override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
+        super.init()
+
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "BentoBox")
+            button.image = NSImage(
+                systemSymbolName: "square.grid.2x2",
+                accessibilityDescription: "BentoBox"
+            )
         }
 
-        setupMenu()
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
     }
 
-    private func setupMenu() {
-        let menu = NSMenu()
+    // MARK: - Menu Construction (rebuilt each time menu opens)
 
-        // Main actions
-        let arrangeAllItem = NSMenuItem(title: "Arrange All Windows", action: #selector(arrangeAllWindowsAction), keyEquivalent: "b")
-        arrangeAllItem.keyEquivalentModifierMask = [.control, .option, .command]
-        arrangeAllItem.target = self
-        menu.addItem(arrangeAllItem)
+    private func buildMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
 
-        let arrangeCurrentItem = NSMenuItem(title: "Arrange on Current Display", action: #selector(arrangeCurrentDisplayAction), keyEquivalent: "")
-        arrangeCurrentItem.target = self
-        menu.addItem(arrangeCurrentItem)
+        // Detect windows on the current screen
+        let windows = windowManager.getVisibleWindows()
+        let currentScreen = screenManager.currentScreen() ?? NSScreen.main
+        let windowsOnScreen: [ManagedWindow]
+        if let screen = currentScreen {
+            windowsOnScreen = screenManager.windowsOnScreen(windows, screen: screen)
+        } else {
+            windowsOnScreen = windows
+        }
+        let count = windowsOnScreen.count
+
+        // --- Arrange action ---
+        let arrangeItem = NSMenuItem(
+            title: "Arrange All Windows",
+            action: #selector(arrangeAllWindowsAction),
+            keyEquivalent: "b"
+        )
+        arrangeItem.keyEquivalentModifierMask = [.control, .option, .command]
+        arrangeItem.target = self
+        menu.addItem(arrangeItem)
 
         menu.addItem(NSMenuItem.separator())
 
-        // Gap size submenu
+        // --- Layout picker ---
+        let countLabel = NSMenuItem(
+            title: count == 0
+                ? "No windows to arrange"
+                : "\(count) window\(count == 1 ? "" : "s") on this display",
+            action: nil, keyEquivalent: ""
+        )
+        countLabel.isEnabled = false
+        menu.addItem(countLabel)
+
+        if count > 0 {
+            let templates = LayoutTemplates.templates(for: count)
+            let selectedName = Preferences.shared.selectedLayoutName(forWindowCount: count)
+            let defaultName = LayoutTemplates.defaultTemplate(for: count).name
+
+            for template in templates {
+                let item = NSMenuItem(
+                    title: "\(template.name)",
+                    action: #selector(selectLayout(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = LayoutChoice(template: template, windowCount: count)
+
+                let isSelected = (template.name == selectedName) || (selectedName == nil && template.name == defaultName)
+                item.state = isSelected ? .on : .off
+
+                // Build attributed title with monospaced icon preview
+                let attrTitle = NSMutableAttributedString()
+                let iconPart = NSAttributedString(
+                    string: "\(template.icon)  ",
+                    attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)]
+                )
+                let namePart = NSAttributedString(
+                    string: template.name,
+                    attributes: [.font: NSFont.menuFont(ofSize: 13)]
+                )
+                attrTitle.append(iconPart)
+                attrTitle.append(namePart)
+                item.attributedTitle = attrTitle
+
+                menu.addItem(item)
+            }
+        }
+
+        menu.addItem(NSMenuItem.separator())
+
+        // --- Gap size submenu ---
         let gapSubmenu = NSMenu()
-        let gapSizes: [(String, Int)] = [("Small (8px)", 8), ("Medium (16px)", 16), ("Large (24px)", 24)]
+        let gapSizes: [(String, Int)] = [
+            ("None (0px)", 0),
+            ("Small (8px)", 8),
+            ("Medium (16px)", 16),
+            ("Large (24px)", 24),
+            ("Extra Large (32px)", 32),
+        ]
         for (title, size) in gapSizes {
             let item = NSMenuItem(title: title, action: #selector(setGapSize(_:)), keyEquivalent: "")
             item.target = self
@@ -47,21 +123,24 @@ class StatusBarController {
         gapMenuItem.submenu = gapSubmenu
         menu.addItem(gapMenuItem)
 
+        // --- Edit layout (drag dividers) ---
+        if !BentoLayoutState.shared.getAllLayouts().isEmpty {
+            let editItem = NSMenuItem(
+                title: editController?.isEditModeActive == true ? "Exit Edit Mode" : "Edit Layout (Drag Dividers)",
+                action: #selector(toggleEditMode),
+                keyEquivalent: "e"
+            )
+            editItem.keyEquivalentModifierMask = [.control, .option, .command]
+            editItem.target = self
+            menu.addItem(editItem)
+        }
+
         menu.addItem(NSMenuItem.separator())
 
-        // Edit mode hint
-        let editHint = NSMenuItem(title: "Hold ⌃⌥ to Edit Layout", action: nil, keyEquivalent: "")
-        editHint.isEnabled = false
-        menu.addItem(editHint)
-
-        menu.addItem(NSMenuItem.separator())
-
-        // Quit
+        // --- Quit ---
         let quitItem = NSMenuItem(title: "Quit BentoBox", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
-
-        statusItem.menu = menu
     }
 
     // MARK: - Actions
@@ -70,7 +149,7 @@ class StatusBarController {
         arrangeAllWindows()
     }
 
-    func arrangeAllWindows() {
+    func arrangeAllWindows(template: LayoutTemplate? = nil) {
         guard AccessibilityHelper.isAccessibilityEnabled() else {
             AccessibilityHelper.showPermissionAlert()
             return
@@ -78,56 +157,43 @@ class StatusBarController {
 
         let windows = windowManager.getVisibleWindows()
         let screens = screenManager.getAllScreens()
-        let gap = Preferences.shared.gapSize
+        let gap = CGFloat(Preferences.shared.gapSize)
 
         for screen in screens {
             let windowsOnScreen = screenManager.windowsOnScreen(windows, screen: screen)
             guard !windowsOnScreen.isEmpty else { continue }
 
+            // Use provided template, or the user's saved preference, or the default
+            let tmpl: LayoutTemplate
+            if let t = template, t.windowCount == windowsOnScreen.count {
+                tmpl = t
+            } else if let savedName = Preferences.shared.selectedLayoutName(forWindowCount: windowsOnScreen.count),
+                      let saved = LayoutTemplates.templates(for: windowsOnScreen.count).first(where: { $0.name == savedName }) {
+                tmpl = saved
+            } else {
+                tmpl = LayoutTemplates.defaultTemplate(for: windowsOnScreen.count)
+            }
+
             let layout = layoutEngine.computeLayout(
                 windows: windowsOnScreen,
                 screenFrame: screen.visibleFrame,
-                gapSize: CGFloat(gap)
+                gapSize: gap,
+                template: tmpl
             )
 
             for assignment in layout.assignments {
-                windowManager.moveAndResize(
-                    window: assignment.window,
-                    to: assignment.frame
-                )
+                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
             }
 
             BentoLayoutState.shared.setLayout(layout, forScreen: screen)
         }
     }
 
-    @objc private func arrangeCurrentDisplayAction() {
-        guard AccessibilityHelper.isAccessibilityEnabled() else {
-            AccessibilityHelper.showPermissionAlert()
-            return
-        }
+    @objc private func selectLayout(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? LayoutChoice else { return }
 
-        let windows = windowManager.getVisibleWindows()
-        guard let currentScreen = screenManager.currentScreen() else { return }
-        let gap = Preferences.shared.gapSize
-
-        let windowsOnScreen = screenManager.windowsOnScreen(windows, screen: currentScreen)
-        guard !windowsOnScreen.isEmpty else { return }
-
-        let layout = layoutEngine.computeLayout(
-            windows: windowsOnScreen,
-            screenFrame: currentScreen.visibleFrame,
-            gapSize: CGFloat(gap)
-        )
-
-        for assignment in layout.assignments {
-            windowManager.moveAndResize(
-                window: assignment.window,
-                to: assignment.frame
-            )
-        }
-
-        BentoLayoutState.shared.setLayout(layout, forScreen: currentScreen)
+        Preferences.shared.setSelectedLayout(choice.template.name, forWindowCount: choice.windowCount)
+        arrangeAllWindows(template: choice.template)
     }
 
     @objc private func setGapSize(_ sender: NSMenuItem) {
@@ -139,9 +205,31 @@ class StatusBarController {
                 item.state = item.tag == sender.tag ? .on : .off
             }
         }
+
+        // Re-tile immediately with new gap size
+        arrangeAllWindows()
+    }
+
+    @objc private func toggleEditMode() {
+        editController?.toggleEditMode()
     }
 
     @objc private func quitApp() {
         NSApplication.shared.terminate(nil)
     }
+}
+
+// MARK: - NSMenuDelegate
+
+extension StatusBarController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        buildMenu(menu)
+    }
+}
+
+// MARK: - Helper
+
+private struct LayoutChoice {
+    let template: LayoutTemplate
+    let windowCount: Int
 }

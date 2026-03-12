@@ -38,4 +38,16 @@ class Preferences {
         get { defaults.bool(forKey: Keys.hasCompletedOnboarding) }
         set { defaults.set(newValue, forKey: Keys.hasCompletedOnboarding) }
     }
+
+    // MARK: - Selected Layout per Window Count
+
+    /// Get the user's preferred layout template name for a given window count.
+    func selectedLayoutName(forWindowCount count: Int) -> String? {
+        return defaults.string(forKey: "BentoBox_Layout_\(count)")
+    }
+
+    /// Save the user's preferred layout template name for a given window count.
+    func setSelectedLayout(_ name: String, forWindowCount count: Int) {
+        defaults.set(name, forKey: "BentoBox_Layout_\(count)")
+    }
 }

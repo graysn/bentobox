@@ -9,11 +9,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var welcomeWindowController: WelcomeWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Create the interactive edit controller first
+        interactiveEditController = InteractiveEditController()
+
         // Set up the menu bar status item immediately
         statusBarController = StatusBarController()
-
-        // Set up interactive edit mode (⌃⌥ to activate)
-        interactiveEditController = InteractiveEditController()
+        statusBarController?.editController = interactiveEditController
 
         // Register global keyboard shortcut ⌃⌥⌘B
         registerGlobalHotkey()
