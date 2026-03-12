@@ -9,6 +9,7 @@ class Preferences {
     private enum Keys {
         static let gapSize = "BentoBox_GapSize"
         static let launchAtLogin = "BentoBox_LaunchAtLogin"
+        static let hasCompletedOnboarding = "BentoBox_HasCompletedOnboarding"
     }
 
     private init() {
@@ -16,6 +17,7 @@ class Preferences {
         defaults.register(defaults: [
             Keys.gapSize: 16,
             Keys.launchAtLogin: false,
+            Keys.hasCompletedOnboarding: false,
         ])
     }
 
@@ -29,5 +31,11 @@ class Preferences {
     var launchAtLogin: Bool {
         get { defaults.bool(forKey: Keys.launchAtLogin) }
         set { defaults.set(newValue, forKey: Keys.launchAtLogin) }
+    }
+
+    /// Whether the user has completed the welcome/onboarding flow. Default: false.
+    var hasCompletedOnboarding: Bool {
+        get { defaults.bool(forKey: Keys.hasCompletedOnboarding) }
+        set { defaults.set(newValue, forKey: Keys.hasCompletedOnboarding) }
     }
 }

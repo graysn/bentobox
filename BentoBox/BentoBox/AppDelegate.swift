@@ -1,16 +1,15 @@
 import Cocoa
 
-@main
+// No @main — we use an explicit main.swift entry point instead,
+// which is more reliable for nib-less AppKit apps.
 class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusBarController: StatusBarController?
     private var interactiveEditController: InteractiveEditController?
+    private var welcomeWindowController: WelcomeWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Ensure we run as a menu-bar-only app (no Dock icon)
-        NSApp.setActivationPolicy(.accessory)
-
-        // Set up the menu bar status item FIRST so it's visible immediately
+        // Set up the menu bar status item immediately
         statusBarController = StatusBarController()
 
         // Set up interactive edit mode (⌃⌥ to activate)
@@ -19,19 +18,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Register global keyboard shortcut ⌃⌥⌘B
         registerGlobalHotkey()
 
-        // Check accessibility permissions after UI is set up.
-        // This avoids blocking status bar creation with a modal alert.
-        DispatchQueue.main.async {
-            if !AccessibilityHelper.checkAndRequestPermission() {
-                // Briefly activate so the alert is visible above other windows
-                NSApp.activate(ignoringOtherApps: true)
-                AccessibilityHelper.showPermissionAlert()
-            }
+        // Show welcome screen on first launch or if accessibility isn't granted
+        if !Preferences.shared.hasCompletedOnboarding || !AccessibilityHelper.isAccessibilityEnabled() {
+            showWelcomeWindow()
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         interactiveEditController?.teardown()
+    }
+
+    private func showWelcomeWindow() {
+        // Temporarily become a regular app so the window appears in front
+        NSApp.setActivationPolicy(.regular)
+
+        welcomeWindowController = WelcomeWindowController {
+            // Onboarding complete — switch back to accessory (menu-bar-only)
+            Preferences.shared.hasCompletedOnboarding = true
+            self.welcomeWindowController = nil
+            NSApp.setActivationPolicy(.accessory)
+        }
+        welcomeWindowController?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func registerGlobalHotkey() {

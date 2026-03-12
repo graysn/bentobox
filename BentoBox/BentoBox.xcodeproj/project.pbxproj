@@ -19,6 +19,8 @@
 		A10010 /* AppCategories.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10010; };
 		A10011 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10011; };
 		A10012 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10012; };
+		A10013 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10015; };
+		A10014 /* WelcomeWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10016; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -36,6 +38,8 @@
 		B10012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10014 /* BentoBox.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BentoBox.entitlements; sourceTree = "<group>"; };
+		B10015 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		B10016 /* WelcomeWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeWindowController.swift; sourceTree = "<group>"; };
 		B10020 /* BentoBox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BentoBox.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -61,7 +65,9 @@
 		D10002 /* BentoBox */ = {
 			isa = PBXGroup;
 			children = (
+				B10015 /* main.swift */,
 				B10001 /* AppDelegate.swift */,
+				B10016 /* WelcomeWindowController.swift */,
 				B10002 /* StatusBarController.swift */,
 				B10003 /* WindowManager.swift */,
 				B10004 /* LayoutEngine.swift */,
@@ -167,6 +173,8 @@
 				A10009 /* BentoLayout.swift in Sources */,
 				A10010 /* AppCategories.swift in Sources */,
 				A10011 /* Preferences.swift in Sources */,
+				A10013 /* main.swift in Sources */,
+				A10014 /* WelcomeWindowController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
