@@ -56,15 +56,16 @@ class InteractiveEditController {
         editScreen = screenManager.currentScreen() ?? NSScreen.main
         guard let screen = editScreen else { return }
 
-        // Get the layout for this specific screen
-        guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { return }
+        // Get the layout for this specific screen (may have been computed by left-click)
+        guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen),
+              !layout.assignments.isEmpty else { return }
 
         isEditModeActive = true
 
         // Get only the windows on this screen
         currentWindows = layout.assignments.map { $0.window }
 
-        // Snapshot positions for revert
+        // Snapshot positions for revert (original positions before any editing)
         snapshotPositions = layout.assignments.map { (window: $0.window, frame: $0.frame) }
 
         // Determine current template
@@ -110,8 +111,9 @@ class InteractiveEditController {
 
         overlayWindows.append(overlay)
 
-        // Create floating pill
+        // Create floating pill on the edit screen
         let pill = EditPillWindow()
+        pill.targetScreen = screen
         let savedName = Preferences.shared.selectedLayoutName(forWindowCount: count)
         pill.configure(
             windowCount: count,

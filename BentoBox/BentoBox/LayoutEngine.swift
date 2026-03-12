@@ -14,8 +14,8 @@ struct LayoutTemplate: Equatable {
         let rowSpan: Int
     }
 
-    static let gridCols = 6
-    static let gridRows = 5
+    static let gridCols = 12
+    static let gridRows = 8
 }
 
 /// Generates an NSImage icon representing a layout template.
@@ -24,7 +24,7 @@ struct LayoutIconRenderer {
         let image = NSImage(size: size)
         image.lockFocus()
 
-        let gap: CGFloat = 1.5
+        let gap: CGFloat = 1.0
         let cellW = (size.width - gap * CGFloat(LayoutTemplate.gridCols + 1)) / CGFloat(LayoutTemplate.gridCols)
         let cellH = (size.height - gap * CGFloat(LayoutTemplate.gridRows + 1)) / CGFloat(LayoutTemplate.gridRows)
 
@@ -56,191 +56,191 @@ struct LayoutIconRenderer {
     }
 }
 
-// MARK: - Template Library (5x6 grid)
+// MARK: - Template Library (8x12 grid)
 
 struct LayoutTemplates {
 
     // ── 2 Windows (5 options) ─────────────────────────────
 
     static let twoEqual = LayoutTemplate(name: "Equal Split", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 5),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 8),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 8),
     ])
     static let twoLeftWide = LayoutTemplate(name: "Left Wide", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 8),
     ])
     static let twoRightWide = LayoutTemplate(name: "Right Wide", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 5),
-        .init(col: 2, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 8),
+        .init(col: 4, row: 0, colSpan: 8, rowSpan: 8),
     ])
     static let twoTopBottom = LayoutTemplate(name: "Top / Bottom", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 6, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 12, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 12, rowSpan: 3),
     ])
     static let twoTopWide = LayoutTemplate(name: "Bottom Wide", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 2),
-        .init(col: 0, row: 2, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 12, rowSpan: 3),
+        .init(col: 0, row: 3, colSpan: 12, rowSpan: 5),
     ])
 
     // ── 3 Windows (6 options) ─────────────────────────────
 
     static let threeLeftStack = LayoutTemplate(name: "1 Large + 2 Right", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 4, row: 3, colSpan: 2, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
     static let threeRightStack = LayoutTemplate(name: "2 Left + 1 Large", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 0, colSpan: 8, rowSpan: 8),
     ])
     static let threeColumns = LayoutTemplate(name: "Three Columns", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 5),
-        .init(col: 2, row: 0, colSpan: 2, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 8),
+        .init(col: 4, row: 0, colSpan: 4, rowSpan: 8),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 8),
     ])
     static let threeTopWide = LayoutTemplate(name: "1 Top + 2 Bottom", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 3, colSpan: 3, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 12, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 5, colSpan: 6, rowSpan: 3),
     ])
     static let threeBottomWide = LayoutTemplate(name: "2 Top + 1 Bottom", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
-        .init(col: 0, row: 2, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 3, colSpan: 12, rowSpan: 5),
     ])
     static let threeCenter = LayoutTemplate(name: "Center Focus", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 1, rowSpan: 5),
-        .init(col: 1, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 5, row: 0, colSpan: 1, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 2, rowSpan: 8),
+        .init(col: 2, row: 0, colSpan: 8, rowSpan: 8),
+        .init(col: 10, row: 0, colSpan: 2, rowSpan: 8),
     ])
 
     // ── 4 Windows (6 options) ─────────────────────────────
 
     static let fourGrid = LayoutTemplate(name: "2x2 Grid", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 3),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 3, colSpan: 3, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 4),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 6, rowSpan: 4),
+        .init(col: 6, row: 4, colSpan: 6, rowSpan: 4),
     ])
     static let fourLeftStack3 = LayoutTemplate(name: "1 Large + 3 Stack", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 4, colSpan: 2, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 3, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 6, colSpan: 4, rowSpan: 2),
     ])
     static let fourTopBottomPairs = LayoutTemplate(name: "Diagonal Bento", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 3),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 3, colSpan: 4, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 5),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 5, colSpan: 8, rowSpan: 3),
     ])
     static let fourTallBento = LayoutTemplate(name: "Tall Bento", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 3),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
-        .init(col: 0, row: 3, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 2, colSpan: 3, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 5),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 5, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 3, colSpan: 6, rowSpan: 5),
     ])
     static let fourFourColumns = LayoutTemplate(name: "Four Columns", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 5),
-        .init(col: 2, row: 0, colSpan: 1, rowSpan: 5),
-        .init(col: 3, row: 0, colSpan: 1, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 8),
+        .init(col: 4, row: 0, colSpan: 2, rowSpan: 8),
+        .init(col: 6, row: 0, colSpan: 2, rowSpan: 8),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 8),
     ])
     static let fourCenterSplit = LayoutTemplate(name: "Center Split", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 4),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 4),
-        .init(col: 0, row: 4, colSpan: 3, rowSpan: 1),
-        .init(col: 3, row: 4, colSpan: 3, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 6),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 6),
+        .init(col: 0, row: 6, colSpan: 6, rowSpan: 2),
+        .init(col: 6, row: 6, colSpan: 6, rowSpan: 2),
     ])
 
     // ── 5 Windows (6 options) ─────────────────────────────
 
     static let fiveBento = LayoutTemplate(name: "Bento", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 3),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 3, colSpan: 2, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 5),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
     static let fiveTopTwoBottom3 = LayoutTemplate(name: "2 Top + 3 Bottom", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 3),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 3, colSpan: 2, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 5),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
     static let fiveLeftRight = LayoutTemplate(name: "1 Large + 4 Stack", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 5),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 2, colSpan: 3, rowSpan: 1),
-        .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
-        .init(col: 3, row: 4, colSpan: 3, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 8),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 3, colSpan: 6, rowSpan: 2),
+        .init(col: 6, row: 5, colSpan: 6, rowSpan: 2),
+        .init(col: 6, row: 7, colSpan: 6, rowSpan: 1),
     ])
     static let fiveMosaic = LayoutTemplate(name: "Mosaic", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 3, rowSpan: 4),
-        .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 2, colSpan: 3, rowSpan: 3),
-        .init(col: 0, row: 4, colSpan: 2, rowSpan: 1),
-        .init(col: 2, row: 4, colSpan: 1, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 6, rowSpan: 6),
+        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 3, colSpan: 6, rowSpan: 5),
+        .init(col: 0, row: 6, colSpan: 4, rowSpan: 2),
+        .init(col: 4, row: 6, colSpan: 2, rowSpan: 2),
     ])
     static let fiveThreeTop2Bottom = LayoutTemplate(name: "3 Top + 2 Bottom", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 2, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 3, colSpan: 3, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 4, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 5, colSpan: 6, rowSpan: 3),
     ])
     static let fiveTShape = LayoutTemplate(name: "T-Shape", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 1),
-        .init(col: 0, row: 1, colSpan: 3, rowSpan: 4),
-        .init(col: 3, row: 1, colSpan: 3, rowSpan: 2),
-        .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
-        .init(col: 3, row: 4, colSpan: 3, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 12, rowSpan: 2),
+        .init(col: 0, row: 2, colSpan: 6, rowSpan: 6),
+        .init(col: 6, row: 2, colSpan: 6, rowSpan: 3),
+        .init(col: 6, row: 5, colSpan: 6, rowSpan: 2),
+        .init(col: 6, row: 7, colSpan: 6, rowSpan: 1),
     ])
 
     // ── 6 Windows (5 options) ─────────────────────────────
 
     static let sixGrid = LayoutTemplate(name: "2x3 Grid", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 2, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 3, colSpan: 2, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 4, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 4, rowSpan: 4),
+        .init(col: 4, row: 4, colSpan: 4, rowSpan: 4),
+        .init(col: 8, row: 4, colSpan: 4, rowSpan: 4),
     ])
     static let sixBento = LayoutTemplate(name: "Bento", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 3),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 2, colSpan: 2, rowSpan: 1),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 3, colSpan: 2, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 5),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 3, colSpan: 4, rowSpan: 2),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
     static let sixLeftRight = LayoutTemplate(name: "1 Large + 5 Stack", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 1),
-        .init(col: 4, row: 1, colSpan: 2, rowSpan: 1),
-        .init(col: 4, row: 2, colSpan: 2, rowSpan: 1),
-        .init(col: 4, row: 3, colSpan: 2, rowSpan: 1),
-        .init(col: 4, row: 4, colSpan: 2, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 2),
+        .init(col: 8, row: 2, colSpan: 4, rowSpan: 2),
+        .init(col: 8, row: 4, colSpan: 4, rowSpan: 2),
+        .init(col: 8, row: 6, colSpan: 4, rowSpan: 1),
+        .init(col: 8, row: 7, colSpan: 4, rowSpan: 1),
     ])
     static let sixThreeRows = LayoutTemplate(name: "3 Rows", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 2),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
-        .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 2, colSpan: 4, rowSpan: 2),
-        .init(col: 0, row: 4, colSpan: 3, rowSpan: 1),
-        .init(col: 3, row: 4, colSpan: 3, rowSpan: 1),
+        .init(col: 0, row: 0, colSpan: 8, rowSpan: 3),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 3),
+        .init(col: 0, row: 3, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 3, colSpan: 8, rowSpan: 3),
+        .init(col: 0, row: 6, colSpan: 6, rowSpan: 2),
+        .init(col: 6, row: 6, colSpan: 6, rowSpan: 2),
     ])
     static let sixMosaic = LayoutTemplate(name: "Mosaic", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 3),
-        .init(col: 2, row: 0, colSpan: 2, rowSpan: 2),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
-        .init(col: 0, row: 3, colSpan: 2, rowSpan: 2),
-        .init(col: 2, row: 2, colSpan: 2, rowSpan: 3),
-        .init(col: 4, row: 2, colSpan: 2, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 4, row: 0, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 3),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 3, colSpan: 4, rowSpan: 5),
+        .init(col: 8, row: 3, colSpan: 4, rowSpan: 5),
     ])
 
     // ── 7+ Dynamic ────────────────────────────────────────

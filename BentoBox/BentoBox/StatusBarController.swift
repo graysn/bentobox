@@ -40,8 +40,8 @@ class StatusBarController: NSObject {
             // Clear menu assignment so left-click works next time
             DispatchQueue.main.async { self.statusItem.menu = nil }
         } else {
-            // Left-click: arrange current screen and open edit mode
-            arrangeWindows(allScreens: false)
+            // Left-click: compute layout (without moving windows) and open editor
+            computeLayoutWithoutMoving()
             DispatchQueue.main.async {
                 self.editController?.activateEditMode()
             }
@@ -163,6 +163,39 @@ class StatusBarController: NSObject {
     }
 
     // MARK: - Actions
+
+    /// Compute the layout for the current screen's windows and store it in BentoLayoutState,
+    /// but do NOT actually move any windows. This is used when opening the editor.
+    private func computeLayoutWithoutMoving() {
+        guard AccessibilityHelper.isAccessibilityEnabled() else {
+            AccessibilityHelper.showPermissionAlert()
+            return
+        }
+
+        let windows = windowManager.getVisibleWindows()
+        let gap = CGFloat(Preferences.shared.gapSize)
+
+        guard let screen = screenManager.currentScreen() ?? NSScreen.main else { return }
+        let windowsOnScreen = screenManager.windowsOnScreen(windows, screen: screen)
+        guard !windowsOnScreen.isEmpty else { return }
+
+        let tmpl: LayoutTemplate
+        if let savedName = Preferences.shared.selectedLayoutName(forWindowCount: windowsOnScreen.count),
+           let saved = LayoutTemplates.templates(for: windowsOnScreen.count).first(where: { $0.name == savedName }) {
+            tmpl = saved
+        } else {
+            tmpl = LayoutTemplates.defaultTemplate(for: windowsOnScreen.count)
+        }
+
+        let layout = layoutEngine.computeLayout(
+            windows: windowsOnScreen,
+            screenFrame: screen.visibleFrame,
+            gapSize: gap,
+            template: tmpl
+        )
+
+        BentoLayoutState.shared.setLayout(layout, forScreen: screen)
+    }
 
     @objc func arrangeCurrentScreen() {
         arrangeWindows(allScreens: false)
