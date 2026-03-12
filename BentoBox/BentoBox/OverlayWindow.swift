@@ -25,8 +25,7 @@ class OverlayWindow: NSWindow {
             contentRect: frame,
             styleMask: .borderless,
             backing: .buffered,
-            defer: false,
-            screen: screen
+            defer: false
         )
 
         // Create the overlay view AFTER super.init with the window's content rect
