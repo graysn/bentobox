@@ -67,48 +67,44 @@ struct LayoutIconRenderer {
 
 struct LayoutTemplates {
 
-    // ── 1 Window ─────────────────────────────────────────────
-
-    static let fullscreen = LayoutTemplate(
-        name: "Full Screen", windowCount: 1,
-        cells: [.init(col: 0, row: 0, colSpan: 6, rowSpan: 4)]
-    )
-
-    // ── 2 Windows ────────────────────────────────────────────
+    // ── 2 Windows (5 options) ────────────────────────────────
 
     static let twoEqual = LayoutTemplate(
         name: "Equal Split", windowCount: 2,
         cells: [
             .init(col: 0, row: 0, colSpan: 3, rowSpan: 4),
             .init(col: 3, row: 0, colSpan: 3, rowSpan: 4),
-        ]
-    )
+        ])
 
     static let twoLeftWide = LayoutTemplate(
         name: "Left Wide", windowCount: 2,
         cells: [
             .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
             .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
-        ]
-    )
+        ])
 
     static let twoRightWide = LayoutTemplate(
         name: "Right Wide", windowCount: 2,
         cells: [
             .init(col: 0, row: 0, colSpan: 2, rowSpan: 4),
             .init(col: 2, row: 0, colSpan: 4, rowSpan: 4),
-        ]
-    )
+        ])
 
     static let twoTopBottom = LayoutTemplate(
         name: "Top / Bottom", windowCount: 2,
         cells: [
             .init(col: 0, row: 0, colSpan: 6, rowSpan: 2),
             .init(col: 0, row: 2, colSpan: 6, rowSpan: 2),
-        ]
-    )
+        ])
 
-    // ── 3 Windows ────────────────────────────────────────────
+    static let twoTopWide = LayoutTemplate(
+        name: "Top Wide", windowCount: 2,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 6, rowSpan: 3),
+            .init(col: 0, row: 3, colSpan: 6, rowSpan: 1),
+        ])
+
+    // ── 3 Windows (6 options) ────────────────────────────────
 
     static let threeLeftStack = LayoutTemplate(
         name: "1 Large + 2 Right", windowCount: 3,
@@ -116,8 +112,7 @@ struct LayoutTemplates {
             .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
             .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
             .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
-        ]
-    )
+        ])
 
     static let threeRightStack = LayoutTemplate(
         name: "2 Left + 1 Large", windowCount: 3,
@@ -125,8 +120,7 @@ struct LayoutTemplates {
             .init(col: 0, row: 0, colSpan: 2, rowSpan: 2),
             .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 2, row: 0, colSpan: 4, rowSpan: 4),
-        ]
-    )
+        ])
 
     static let threeColumns = LayoutTemplate(
         name: "Three Columns", windowCount: 3,
@@ -134,8 +128,7 @@ struct LayoutTemplates {
             .init(col: 0, row: 0, colSpan: 2, rowSpan: 4),
             .init(col: 2, row: 0, colSpan: 2, rowSpan: 4),
             .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
-        ]
-    )
+        ])
 
     static let threeTopWide = LayoutTemplate(
         name: "1 Top + 2 Bottom", windowCount: 3,
@@ -143,8 +136,7 @@ struct LayoutTemplates {
             .init(col: 0, row: 0, colSpan: 6, rowSpan: 2),
             .init(col: 0, row: 2, colSpan: 3, rowSpan: 2),
             .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
-        ]
-    )
+        ])
 
     static let threeBottomWide = LayoutTemplate(
         name: "2 Top + 1 Bottom", windowCount: 3,
@@ -152,10 +144,17 @@ struct LayoutTemplates {
             .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
             .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
             .init(col: 0, row: 2, colSpan: 6, rowSpan: 2),
-        ]
-    )
+        ])
 
-    // ── 4 Windows ────────────────────────────────────────────
+    static let threeCenter = LayoutTemplate(
+        name: "Center Focus", windowCount: 3,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 1, rowSpan: 4),
+            .init(col: 1, row: 0, colSpan: 4, rowSpan: 4),
+            .init(col: 5, row: 0, colSpan: 1, rowSpan: 4),
+        ])
+
+    // ── 4 Windows (6 options) ────────────────────────────────
 
     static let fourGrid = LayoutTemplate(
         name: "2x2 Grid", windowCount: 4,
@@ -164,8 +163,7 @@ struct LayoutTemplates {
             .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
             .init(col: 0, row: 2, colSpan: 3, rowSpan: 2),
             .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
-        ]
-    )
+        ])
 
     static let fourLeftStack3 = LayoutTemplate(
         name: "1 Large + 3 Stack", windowCount: 4,
@@ -174,41 +172,45 @@ struct LayoutTemplates {
             .init(col: 4, row: 0, colSpan: 2, rowSpan: 1),
             .init(col: 4, row: 1, colSpan: 2, rowSpan: 2),
             .init(col: 4, row: 3, colSpan: 2, rowSpan: 1),
-        ]
-    )
+        ])
 
     static let fourTopBottomPairs = LayoutTemplate(
-        name: "2 Wide + 2 Wide", windowCount: 4,
+        name: "Diagonal Bento", windowCount: 4,
         cells: [
             .init(col: 0, row: 0, colSpan: 4, rowSpan: 2),
             .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
             .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 2, row: 2, colSpan: 4, rowSpan: 2),
-        ]
-    )
+        ])
 
-    static let fourColumns = LayoutTemplate(
+    static let fourTallBento = LayoutTemplate(
         name: "Tall Bento", windowCount: 4,
         cells: [
             .init(col: 0, row: 0, colSpan: 2, rowSpan: 3),
             .init(col: 2, row: 0, colSpan: 2, rowSpan: 2),
             .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
             .init(col: 0, row: 3, colSpan: 4, rowSpan: 1),
-        ]
-    )
+        ])
 
-    // ── 5 Windows ────────────────────────────────────────────
-
-    static let fiveTopTwoBottom3 = LayoutTemplate(
-        name: "2 Top + 3 Bottom", windowCount: 5,
+    static let fourFourColumns = LayoutTemplate(
+        name: "Four Columns", windowCount: 4,
         cells: [
-            .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
-            .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
-            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
-            .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
-            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
-        ]
-    )
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 4),
+            .init(col: 2, row: 0, colSpan: 1, rowSpan: 4),
+            .init(col: 3, row: 0, colSpan: 1, rowSpan: 4),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
+        ])
+
+    static let fourCenterSplit = LayoutTemplate(
+        name: "Center Split", windowCount: 4,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 3),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 3),
+            .init(col: 0, row: 3, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
+        ])
+
+    // ── 5 Windows (6 options) ────────────────────────────────
 
     static let fiveBento = LayoutTemplate(
         name: "Bento", windowCount: 5,
@@ -218,8 +220,17 @@ struct LayoutTemplates {
             .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
-        ]
-    )
+        ])
+
+    static let fiveTopTwoBottom3 = LayoutTemplate(
+        name: "2 Top + 3 Bottom", windowCount: 5,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
+        ])
 
     static let fiveLeftRight = LayoutTemplate(
         name: "1 Large + 4 Grid", windowCount: 5,
@@ -229,8 +240,7 @@ struct LayoutTemplates {
             .init(col: 3, row: 1, colSpan: 3, rowSpan: 1),
             .init(col: 3, row: 2, colSpan: 3, rowSpan: 1),
             .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
-        ]
-    )
+        ])
 
     static let fiveMosaic = LayoutTemplate(
         name: "Mosaic", windowCount: 5,
@@ -240,10 +250,29 @@ struct LayoutTemplates {
             .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
             .init(col: 0, row: 3, colSpan: 2, rowSpan: 1),
             .init(col: 2, row: 3, colSpan: 1, rowSpan: 1),
-        ]
-    )
+        ])
 
-    // ── 6 Windows ────────────────────────────────────────────
+    static let fiveThreeTop2Bottom = LayoutTemplate(
+        name: "3 Top + 2 Bottom", windowCount: 5,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
+        ])
+
+    static let fiveTShape = LayoutTemplate(
+        name: "T-Shape", windowCount: 5,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 6, rowSpan: 1),
+            .init(col: 0, row: 1, colSpan: 3, rowSpan: 3),
+            .init(col: 3, row: 1, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 2, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
+        ])
+
+    // ── 6 Windows (5 options) ────────────────────────────────
 
     static let sixGrid = LayoutTemplate(
         name: "2x3 Grid", windowCount: 6,
@@ -254,8 +283,7 @@ struct LayoutTemplates {
             .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
-        ]
-    )
+        ])
 
     static let sixBento = LayoutTemplate(
         name: "Bento", windowCount: 6,
@@ -266,8 +294,40 @@ struct LayoutTemplates {
             .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
             .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
-        ]
-    )
+        ])
+
+    static let sixLeftRight = LayoutTemplate(
+        name: "1 Large + 5 Stack", windowCount: 6,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 1),
+            .init(col: 4, row: 1, colSpan: 2, rowSpan: 1),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 1),
+            .init(col: 4, row: 3, colSpan: 1, rowSpan: 1),
+            .init(col: 5, row: 3, colSpan: 1, rowSpan: 1),
+        ])
+
+    static let sixThreeRows = LayoutTemplate(
+        name: "3 Rows of 2", windowCount: 6,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 1),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 1),
+            .init(col: 0, row: 1, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 1, colSpan: 4, rowSpan: 2),
+            .init(col: 0, row: 3, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
+        ])
+
+    static let sixMosaic = LayoutTemplate(
+        name: "Mosaic", windowCount: 6,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 1, colSpan: 1, rowSpan: 1),
+            .init(col: 4, row: 1, colSpan: 2, rowSpan: 1),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 4, rowSpan: 2),
+        ])
 
     // ── 7+ Dynamic ───────────────────────────────────────────
 
@@ -301,19 +361,19 @@ struct LayoutTemplates {
 
     static func templates(for count: Int) -> [LayoutTemplate] {
         switch count {
-        case 1: return [fullscreen]
-        case 2: return [twoEqual, twoLeftWide, twoRightWide, twoTopBottom]
-        case 3: return [threeLeftStack, threeRightStack, threeColumns, threeTopWide, threeBottomWide]
-        case 4: return [fourGrid, fourLeftStack3, fourTopBottomPairs, fourColumns]
-        case 5: return [fiveBento, fiveTopTwoBottom3, fiveLeftRight, fiveMosaic]
-        case 6: return [sixGrid, sixBento]
+        case 1: return [dynamicGrid(for: 1)]
+        case 2: return [twoEqual, twoLeftWide, twoRightWide, twoTopBottom, twoTopWide]
+        case 3: return [threeLeftStack, threeRightStack, threeColumns, threeTopWide, threeBottomWide, threeCenter]
+        case 4: return [fourGrid, fourLeftStack3, fourTopBottomPairs, fourTallBento, fourFourColumns, fourCenterSplit]
+        case 5: return [fiveBento, fiveTopTwoBottom3, fiveLeftRight, fiveMosaic, fiveThreeTop2Bottom, fiveTShape]
+        case 6: return [sixGrid, sixBento, sixLeftRight, sixThreeRows, sixMosaic]
         default: return [dynamicGrid(for: count)]
         }
     }
 
     static func defaultTemplate(for count: Int) -> LayoutTemplate {
         switch count {
-        case 1: return fullscreen
+        case 1: return dynamicGrid(for: 1)
         case 2: return twoEqual
         case 3: return threeLeftStack
         case 4: return fourGrid

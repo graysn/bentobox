@@ -16,18 +16,22 @@ enum HandleType {
 /// Draws the bento grid cells and highlights the active/hovered cell.
 class OverlayWindow: NSWindow {
 
-    private let overlayView: OverlayView
+    private var overlayView: OverlayView!
 
     init(screen: NSScreen) {
-        overlayView = OverlayView(frame: screen.frame)
+        let frame = screen.visibleFrame
 
         super.init(
-            contentRect: screen.visibleFrame,
+            contentRect: frame,
             styleMask: .borderless,
             backing: .buffered,
             defer: false,
             screen: screen
         )
+
+        // Create the overlay view AFTER super.init with the window's content rect
+        overlayView = OverlayView(frame: NSRect(origin: .zero, size: frame.size))
+        overlayView.autoresizingMask = [.width, .height]
 
         self.level = .floating
         self.isOpaque = false
