@@ -1,36 +1,32 @@
 import Cocoa
 
-/// Manages the interactive edit mode.
+/// Manages the interactive grid editor for edit mode.
 ///
 /// When activated:
-/// - Shows a semi-transparent overlay on each screen with the bento cells drawn
-/// - Shows a floating pill at the top with layout icons, gap +/-, Cancel/Done
-/// - User can drag a window cell onto another to swap their positions
-/// - Pressing Escape or clicking Cancel reverts changes
+/// - Shows a dark overlay with a scaled-down grid preview in the center
+/// - Shows a floating pill bar with layout icons, gap +/-, Reset, Cancel/Done
+/// - User can drag dividers between grid cells to adjust proportions
+/// - User can drag tiles to swap window positions
+/// - Pressing Escape or Cancel reverts changes
 class InteractiveEditController {
 
     private var overlayWindows: [OverlayWindow] = []
     private var pillWindow: EditPillWindow?
     private(set) var isEditModeActive = false
 
-    private var mouseDownMonitor: Any?
-    private var mouseDragMonitor: Any?
-    private var mouseUpMonitor: Any?
-    private var mouseMoveMonitor: Any?
     private var keyMonitor: Any?
-    private var localMouseDownMonitor: Any?
-    private var localMouseDragMonitor: Any?
-    private var localMouseUpMonitor: Any?
-    private var localMouseMoveMonitor: Any?
-
-    private var dragSourceIndex: Int?
-    private var isDragging = false
 
     private let windowManager = WindowManager()
     private let layoutEngine = LayoutEngine()
 
-    // Snapshot to revert on cancel
-    private var snapshotAssignments: [(window: ManagedWindow, frame: CGRect)] = []
+    // Grid editor state
+    private var colProportions: [CGFloat] = Array(repeating: 1.0 / 6.0, count: 6)
+    private var rowProportions: [CGFloat] = Array(repeating: 1.0 / 5.0, count: 5)
+    private var currentTemplate: LayoutTemplate?
+    private var currentWindows: [ManagedWindow] = []
+
+    // Snapshot for revert on cancel
+    private var snapshotPositions: [(window: ManagedWindow, frame: CGRect)] = []
 
     func teardown() {
         deactivateEditMode()
@@ -56,187 +52,88 @@ class InteractiveEditController {
 
         isEditModeActive = true
 
-        // Save current positions for cancel/revert
-        snapshotAssignments = []
+        // Get the current windows and their positions for snapshot
+        let firstLayout = layouts.first!
+        currentWindows = firstLayout.assignments.map { $0.window }
+
+        snapshotPositions = []
         for layout in layouts {
             for assignment in layout.assignments {
-                snapshotAssignments.append((window: assignment.window, frame: assignment.frame))
+                snapshotPositions.append((window: assignment.window, frame: assignment.frame))
             }
         }
 
+        // Determine current template
+        let count = currentWindows.count
+        if let savedName = Preferences.shared.selectedLayoutName(forWindowCount: count),
+           let saved = LayoutTemplates.templates(for: count).first(where: { $0.name == savedName }) {
+            currentTemplate = saved
+        } else {
+            currentTemplate = LayoutTemplates.defaultTemplate(for: count)
+        }
+
+        // Reset proportions to equal
+        colProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
+        rowProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
+
+        // Sort windows same way as layout engine (large apps first)
+        currentWindows.sort { $0.appCategory.rawValue > $1.appCategory.rawValue }
+        let windowNames = currentWindows.map { $0.ownerName }
+
         // Create overlay per screen
         for screen in NSScreen.screens {
-            if let layout = BentoLayoutState.shared.getLayout(forScreen: screen) {
-                let overlay = OverlayWindow(screen: screen)
-                overlay.showHandles(layout: layout)
-                overlayWindows.append(overlay)
+            let overlay = OverlayWindow(screen: screen)
+            overlay.showEditor(
+                template: currentTemplate!,
+                windowNames: windowNames,
+                gapSize: CGFloat(Preferences.shared.gapSize),
+                colProportions: colProportions,
+                rowProportions: rowProportions
+            )
+
+            // Set up callbacks
+            overlay.gridEditorView.onProportionsChanged = { [weak self] cols, rows in
+                self?.handleProportionsChanged(cols: cols, rows: rows)
             }
+            overlay.gridEditorView.onTileSwapped = { [weak self] source, target in
+                self?.handleTileSwapped(source: source, target: target)
+            }
+
+            overlayWindows.append(overlay)
         }
 
         // Create floating pill
         let pill = EditPillWindow()
-        let firstLayout = layouts.first!
-        let savedName = Preferences.shared.selectedLayoutName(forWindowCount: firstLayout.assignments.count)
+        let savedName = Preferences.shared.selectedLayoutName(forWindowCount: count)
         pill.configure(
-            windowCount: firstLayout.assignments.count,
+            windowCount: count,
             currentGap: Preferences.shared.gapSize,
-            currentLayoutName: savedName ?? LayoutTemplates.defaultTemplate(for: firstLayout.assignments.count).name
+            currentLayoutName: savedName ?? currentTemplate?.name
         )
 
         pill.onLayoutSelected = { [weak self] template in
-            self?.applyTemplate(template)
+            self?.selectTemplate(template)
         }
         pill.onGapChanged = { [weak self] newGap in
             Preferences.shared.gapSize = newGap
-            self?.reapplyCurrentLayout()
+            self?.applyCurrentLayout()
             self?.refreshPill()
+            self?.refreshOverlays()
+        }
+        pill.onReset = { [weak self] in
+            self?.resetProportions()
         }
         pill.onCancel = { [weak self] in
             self?.revertAndExit()
         }
         pill.onSave = { [weak self] in
-            self?.deactivateEditMode()
+            self?.applyAndExit()
         }
 
         pill.orderFrontRegardless()
         self.pillWindow = pill
 
-        setupMonitors()
-    }
-
-    // MARK: - Deactivate
-
-    func deactivateEditMode() {
-        guard isEditModeActive else { return }
-        isEditModeActive = false
-
-        for overlay in overlayWindows {
-            overlay.hideHandles()
-        }
-        overlayWindows.removeAll()
-
-        pillWindow?.orderOut(nil)
-        pillWindow = nil
-
-        removeMonitors()
-        snapshotAssignments.removeAll()
-    }
-
-    private func revertAndExit() {
-        // Move windows back to their original positions
-        for snap in snapshotAssignments {
-            windowManager.moveAndResize(window: snap.window, to: snap.frame)
-        }
-        deactivateEditMode()
-    }
-
-    // MARK: - Template / Layout Application
-
-    private func applyTemplate(_ template: LayoutTemplate) {
-        Preferences.shared.setSelectedLayout(template.name, forWindowCount: template.windowCount)
-
-        for screen in NSScreen.screens {
-            guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { continue }
-            let windows = layout.assignments.map { $0.window }
-
-            let newLayout = layoutEngine.computeLayout(
-                windows: windows,
-                screenFrame: screen.visibleFrame,
-                gapSize: CGFloat(Preferences.shared.gapSize),
-                template: template
-            )
-
-            for assignment in newLayout.assignments {
-                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
-            }
-
-            BentoLayoutState.shared.setLayout(newLayout, forScreen: screen)
-
-            // Update overlay
-            for overlay in overlayWindows {
-                if overlay.screen == screen {
-                    overlay.updateLayout(newLayout)
-                }
-            }
-        }
-
-        refreshPill()
-    }
-
-    private func reapplyCurrentLayout() {
-        for screen in NSScreen.screens {
-            guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { continue }
-            let windows = layout.assignments.map { $0.window }
-            let count = windows.count
-
-            let tmpl: LayoutTemplate
-            if let savedName = Preferences.shared.selectedLayoutName(forWindowCount: count),
-               let saved = LayoutTemplates.templates(for: count).first(where: { $0.name == savedName }) {
-                tmpl = saved
-            } else {
-                tmpl = LayoutTemplates.defaultTemplate(for: count)
-            }
-
-            let newLayout = layoutEngine.computeLayout(
-                windows: windows,
-                screenFrame: screen.visibleFrame,
-                gapSize: CGFloat(Preferences.shared.gapSize),
-                template: tmpl
-            )
-
-            for assignment in newLayout.assignments {
-                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
-            }
-
-            BentoLayoutState.shared.setLayout(newLayout, forScreen: screen)
-
-            for overlay in overlayWindows {
-                if overlay.screen == screen {
-                    overlay.updateLayout(newLayout)
-                }
-            }
-        }
-    }
-
-    private func refreshPill() {
-        guard let layout = BentoLayoutState.shared.getAllLayouts().first else { return }
-        let savedName = Preferences.shared.selectedLayoutName(forWindowCount: layout.assignments.count)
-        pillWindow?.configure(
-            windowCount: layout.assignments.count,
-            currentGap: Preferences.shared.gapSize,
-            currentLayoutName: savedName ?? LayoutTemplates.defaultTemplate(for: layout.assignments.count).name
-        )
-    }
-
-    // MARK: - Mouse Monitoring (window drag-swap)
-
-    private func setupMonitors() {
-        mouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
-            self?.handleMouseMoved()
-        }
-        mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
-            self?.handleMouseDown()
-        }
-        mouseDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in
-            self?.handleMouseDragged()
-        }
-        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
-            self?.handleMouseUp()
-        }
-
-        localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-            self?.handleMouseMoved(); return event
-        }
-        localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            self?.handleMouseDown(); return event
-        }
-        localMouseDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
-            self?.handleMouseDragged(); return event
-        }
-        localMouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            self?.handleMouseUp(); return event
-        }
-
+        // Key monitor for Escape
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Escape
                 self?.revertAndExit()
@@ -246,121 +143,124 @@ class InteractiveEditController {
         }
     }
 
-    private func removeMonitors() {
-        [mouseMoveMonitor, mouseDownMonitor, mouseDragMonitor, mouseUpMonitor,
-         localMouseMoveMonitor, localMouseDownMonitor, localMouseDragMonitor, localMouseUpMonitor,
-         keyMonitor].compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+    // MARK: - Deactivate
 
-        mouseMoveMonitor = nil
-        mouseDownMonitor = nil
-        mouseDragMonitor = nil
-        mouseUpMonitor = nil
-        localMouseMoveMonitor = nil
-        localMouseDownMonitor = nil
-        localMouseDragMonitor = nil
-        localMouseUpMonitor = nil
-        keyMonitor = nil
-    }
-
-    private func handleMouseMoved() {
-        let cgPoint = convertToCG(NSEvent.mouseLocation)
+    func deactivateEditMode() {
+        guard isEditModeActive else { return }
+        isEditModeActive = false
 
         for overlay in overlayWindows {
-            let idx = overlay.assignmentIndex(at: cgPoint)
-            overlay.setHoveredCell(idx)
+            overlay.hideEditor()
+        }
+        overlayWindows.removeAll()
+
+        pillWindow?.orderOut(nil)
+        pillWindow = nil
+
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
         }
 
-        // Set cursor
-        if overlayWindows.contains(where: { $0.assignmentIndex(at: cgPoint) != nil }) {
-            NSCursor.openHand.set()
-        } else {
-            NSCursor.arrow.set()
-        }
+        snapshotPositions.removeAll()
+        currentWindows.removeAll()
+        currentTemplate = nil
     }
 
-    private func handleMouseDown() {
-        let cgPoint = convertToCG(NSEvent.mouseLocation)
+    // MARK: - Actions
 
-        for overlay in overlayWindows {
-            if let idx = overlay.assignmentIndex(at: cgPoint) {
-                dragSourceIndex = idx
-                isDragging = true
-                overlay.setDragState(source: idx, target: nil)
-                NSCursor.closedHand.set()
-                return
-            }
-        }
+    private func selectTemplate(_ template: LayoutTemplate) {
+        currentTemplate = template
+        Preferences.shared.setSelectedLayout(template.name, forWindowCount: template.windowCount)
+
+        // Reset proportions when switching templates
+        colProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
+        rowProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
+
+        applyCurrentLayout()
+        refreshPill()
+        refreshOverlays()
     }
 
-    private func handleMouseDragged() {
-        guard isDragging, let sourceIdx = dragSourceIndex else { return }
-        let cgPoint = convertToCG(NSEvent.mouseLocation)
+    private func resetProportions() {
+        colProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
+        rowProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
 
-        for overlay in overlayWindows {
-            let targetIdx = overlay.assignmentIndex(at: cgPoint)
-            overlay.setDragState(source: sourceIdx, target: (targetIdx != sourceIdx) ? targetIdx : nil)
-        }
+        applyCurrentLayout()
+        refreshOverlays()
     }
 
-    private func handleMouseUp() {
-        guard isDragging, let sourceIdx = dragSourceIndex else {
-            isDragging = false
-            return
-        }
-
-        let cgPoint = convertToCG(NSEvent.mouseLocation)
-        isDragging = false
-
-        for overlay in overlayWindows {
-            if let targetIdx = overlay.assignmentIndex(at: cgPoint), targetIdx != sourceIdx {
-                // Perform swap
-                performSwap(sourceIndex: sourceIdx, targetIndex: targetIdx)
-            }
-            overlay.setDragState(source: nil, target: nil)
-        }
-
-        dragSourceIndex = nil
-        NSCursor.arrow.set()
+    private func handleProportionsChanged(cols: [CGFloat], rows: [CGFloat]) {
+        colProportions = cols
+        rowProportions = rows
+        applyCurrentLayout()
     }
 
-    private func performSwap(sourceIndex: Int, targetIndex: Int) {
+    private func handleTileSwapped(source: Int, target: Int) {
+        guard source < currentWindows.count, target < currentWindows.count else { return }
+
+        // Swap windows in our list
+        currentWindows.swapAt(source, target)
+
+        // Reapply layout with swapped order
+        applyCurrentLayout()
+        refreshOverlays()
+    }
+
+    private func applyCurrentLayout() {
+        guard let template = currentTemplate else { return }
+
         for screen in NSScreen.screens {
-            guard var layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { continue }
-            guard sourceIndex < layout.assignments.count, targetIndex < layout.assignments.count else { continue }
-
-            let sourceAssign = layout.assignments[sourceIndex]
-            let targetAssign = layout.assignments[targetIndex]
-
-            // Swap: move each window to the other's frame
-            windowManager.moveAndResize(window: sourceAssign.window, to: targetAssign.frame)
-            windowManager.moveAndResize(window: targetAssign.window, to: sourceAssign.frame)
-
-            // Update layout state
-            layout.assignments[sourceIndex] = WindowAssignment(
-                window: sourceAssign.window, frame: targetAssign.frame,
-                row: targetAssign.row, col: targetAssign.col
+            let layout = layoutEngine.computeLayout(
+                windows: currentWindows,
+                screenFrame: screen.visibleFrame,
+                gapSize: CGFloat(Preferences.shared.gapSize),
+                template: template,
+                colProportions: colProportions,
+                rowProportions: rowProportions
             )
-            layout.assignments[targetIndex] = WindowAssignment(
-                window: targetAssign.window, frame: sourceAssign.frame,
-                row: sourceAssign.row, col: sourceAssign.col
-            )
+
+            for assignment in layout.assignments {
+                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
+            }
 
             BentoLayoutState.shared.setLayout(layout, forScreen: screen)
-
-            for overlay in overlayWindows {
-                if overlay.screen == screen {
-                    overlay.updateLayout(layout)
-                }
-            }
         }
     }
 
-    // MARK: - Helpers
+    private func applyAndExit() {
+        applyCurrentLayout()
+        deactivateEditMode()
+    }
 
-    private func convertToCG(_ nsPoint: NSPoint) -> CGPoint {
-        guard let mainScreen = NSScreen.screens.first else {
-            return CGPoint(x: nsPoint.x, y: nsPoint.y)
+    private func revertAndExit() {
+        for snap in snapshotPositions {
+            windowManager.moveAndResize(window: snap.window, to: snap.frame)
         }
-        return CGPoint(x: nsPoint.x, y: mainScreen.frame.height - nsPoint.y)
+        deactivateEditMode()
+    }
+
+    private func refreshPill() {
+        guard let template = currentTemplate else { return }
+        pillWindow?.configure(
+            windowCount: template.windowCount,
+            currentGap: Preferences.shared.gapSize,
+            currentLayoutName: template.name
+        )
+    }
+
+    private func refreshOverlays() {
+        guard let template = currentTemplate else { return }
+        let windowNames = currentWindows.map { $0.ownerName }
+
+        for overlay in overlayWindows {
+            overlay.gridEditorView.windowNames = windowNames
+            overlay.gridEditorView.gapSize = CGFloat(Preferences.shared.gapSize)
+            overlay.updateEditor(
+                template: template,
+                colProportions: colProportions,
+                rowProportions: rowProportions
+            )
+        }
     }
 }
