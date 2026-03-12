@@ -123,6 +123,12 @@ class WindowManager {
         return CGRect(origin: actualPos, size: actualSize)
     }
 
+    /// Minimize a window to the Dock.
+    func minimize(window: ManagedWindow) {
+        guard let axWindow = window.axWindow else { return }
+        AXUIElementSetAttributeValue(axWindow, kAXMinimizedAttribute as CFString, true as CFTypeRef)
+    }
+
     // MARK: - Private
 
     /// Read the current position of an AXUIElement window.

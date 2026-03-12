@@ -1,4 +1,5 @@
 import Cocoa
+import UniformTypeIdentifiers
 
 /// Manages the interactive grid editor for edit mode.
 ///
@@ -133,6 +134,12 @@ class InteractiveEditController {
         pill.onReset = { [weak self] in
             self?.resetProportions()
         }
+        pill.onMinimizeAll = { [weak self] in
+            self?.minimizeAllAndExit()
+        }
+        pill.onAddApp = { [weak self] in
+            self?.addApp()
+        }
         pill.onCancel = { [weak self] in
             self?.revertAndExit()
         }
@@ -252,6 +259,66 @@ class InteractiveEditController {
             BentoLayoutState.shared.setLayout(layout, forScreen: screen)
         }
         deactivateEditMode()
+    }
+
+    private func minimizeAllAndExit() {
+        for window in currentWindows {
+            windowManager.minimize(window: window)
+        }
+        deactivateEditMode()
+    }
+
+    private func addApp() {
+        let screen = editScreen
+        deactivateEditMode()
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.message = "Choose an app to open on this screen"
+        panel.prompt = "Open"
+
+        panel.begin { [weak self] response in
+            guard response == .OK, let appURL = panel.url else { return }
+
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+
+            NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, _ in
+                // Wait briefly for the app to create a window, then re-enter edit mode
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    guard let self = self else { return }
+                    self.editScreen = screen
+                    // Re-compute layout for this screen with the new window included
+                    let windows = self.windowManager.getVisibleWindows()
+                    if let screen = screen {
+                        let windowsOnScreen = self.screenManager.windowsOnScreen(windows, screen: screen)
+                        guard !windowsOnScreen.isEmpty else { return }
+
+                        let count = windowsOnScreen.count
+                        let tmpl: LayoutTemplate
+                        if let savedName = Preferences.shared.selectedLayoutName(forWindowCount: count),
+                           let saved = LayoutTemplates.templates(for: count).first(where: { $0.name == savedName }) {
+                            tmpl = saved
+                        } else {
+                            tmpl = LayoutTemplates.defaultTemplate(for: count)
+                        }
+
+                        let layout = self.layoutEngine.computeLayout(
+                            windows: windowsOnScreen,
+                            screenFrame: screen.visibleFrame,
+                            gapSize: CGFloat(Preferences.shared.gapSize),
+                            template: tmpl
+                        )
+                        BentoLayoutState.shared.setLayout(layout, forScreen: screen)
+                    }
+                    self.activateEditMode()
+                }
+            }
+        }
     }
 
     private func revertAndExit() {
