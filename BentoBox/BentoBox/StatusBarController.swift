@@ -12,7 +12,6 @@ class StatusBarController: NSObject {
 
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-
         super.init()
 
         if let button = statusItem.button {
@@ -27,12 +26,11 @@ class StatusBarController: NSObject {
         statusItem.menu = menu
     }
 
-    // MARK: - Menu Construction (rebuilt each time menu opens)
+    // MARK: - Menu Construction
 
     private func buildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        // Detect windows on the current screen
         let windows = windowManager.getVisibleWindows()
         let currentScreen = screenManager.currentScreen() ?? NSScreen.main
         let windowsOnScreen: [ManagedWindow]
@@ -43,19 +41,32 @@ class StatusBarController: NSObject {
         }
         let count = windowsOnScreen.count
 
-        // --- Arrange action ---
-        let arrangeItem = NSMenuItem(
-            title: "Arrange All Windows",
-            action: #selector(arrangeAllWindowsAction),
+        // ── Arrange buttons ──────────────────────────────────
+
+        let arrangeCurrentItem = NSMenuItem(
+            title: "Arrange This Display",
+            action: #selector(arrangeCurrentScreen),
             keyEquivalent: "b"
         )
-        arrangeItem.keyEquivalentModifierMask = [.control, .option, .command]
-        arrangeItem.target = self
-        menu.addItem(arrangeItem)
+        arrangeCurrentItem.keyEquivalentModifierMask = [.control, .option, .command]
+        arrangeCurrentItem.target = self
+        menu.addItem(arrangeCurrentItem)
+
+        if NSScreen.screens.count > 1 {
+            let arrangeAllItem = NSMenuItem(
+                title: "Arrange All Displays",
+                action: #selector(arrangeAllScreens),
+                keyEquivalent: "b"
+            )
+            arrangeAllItem.keyEquivalentModifierMask = [.control, .option, .command, .shift]
+            arrangeAllItem.target = self
+            menu.addItem(arrangeAllItem)
+        }
 
         menu.addItem(NSMenuItem.separator())
 
-        // --- Layout picker ---
+        // ── Layout picker with visual icons ──────────────────
+
         let countLabel = NSMenuItem(
             title: count == 0
                 ? "No windows to arrange"
@@ -72,29 +83,20 @@ class StatusBarController: NSObject {
 
             for template in templates {
                 let item = NSMenuItem(
-                    title: "\(template.name)",
+                    title: template.name,
                     action: #selector(selectLayout(_:)),
                     keyEquivalent: ""
                 )
                 item.target = self
                 item.representedObject = LayoutChoice(template: template, windowCount: count)
 
-                let isSelected = (template.name == selectedName) || (selectedName == nil && template.name == defaultName)
+                let isSelected = (template.name == selectedName)
+                    || (selectedName == nil && template.name == defaultName)
                 item.state = isSelected ? .on : .off
 
-                // Build attributed title with monospaced icon preview
-                let attrTitle = NSMutableAttributedString()
-                let iconPart = NSAttributedString(
-                    string: "\(template.icon)  ",
-                    attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)]
-                )
-                let namePart = NSAttributedString(
-                    string: template.name,
-                    attributes: [.font: NSFont.menuFont(ofSize: 13)]
-                )
-                attrTitle.append(iconPart)
-                attrTitle.append(namePart)
-                item.attributedTitle = attrTitle
+                // Visual icon
+                let icon = LayoutIconRenderer.icon(for: template, size: NSSize(width: 40, height: 26))
+                item.image = icon
 
                 menu.addItem(item)
             }
@@ -102,42 +104,37 @@ class StatusBarController: NSObject {
 
         menu.addItem(NSMenuItem.separator())
 
-        // --- Gap size submenu ---
-        let gapSubmenu = NSMenu()
-        let gapSizes: [(String, Int)] = [
-            ("None (0px)", 0),
-            ("Small (8px)", 8),
-            ("Medium (16px)", 16),
-            ("Large (24px)", 24),
-            ("Extra Large (32px)", 32),
-        ]
-        for (title, size) in gapSizes {
-            let item = NSMenuItem(title: title, action: #selector(setGapSize(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = size
-            item.state = Preferences.shared.gapSize == size ? .on : .off
-            gapSubmenu.addItem(item)
+        // ── Inline gap size stepper ──────────────────────────
+
+        let gapView = GapStepperView(frame: NSRect(x: 0, y: 0, width: 220, height: 30))
+        gapView.gapSize = Preferences.shared.gapSize
+        gapView.onChanged = { [weak self] newSize in
+            Preferences.shared.gapSize = newSize
+            self?.arrangeWindows(allScreens: false)
         }
+        let gapItem = NSMenuItem()
+        gapItem.view = gapView
+        menu.addItem(gapItem)
 
-        let gapMenuItem = NSMenuItem(title: "Gap Size", action: nil, keyEquivalent: "")
-        gapMenuItem.submenu = gapSubmenu
-        menu.addItem(gapMenuItem)
+        menu.addItem(NSMenuItem.separator())
 
-        // --- Edit layout (drag dividers) ---
+        // ── Edit mode ────────────────────────────────────────
+
         if !BentoLayoutState.shared.getAllLayouts().isEmpty {
             let editItem = NSMenuItem(
-                title: editController?.isEditModeActive == true ? "Exit Edit Mode" : "Edit Layout (Drag Dividers)",
+                title: editController?.isEditModeActive == true ? "Exit Edit Mode" : "Edit Layout...",
                 action: #selector(toggleEditMode),
                 keyEquivalent: "e"
             )
             editItem.keyEquivalentModifierMask = [.control, .option, .command]
             editItem.target = self
             menu.addItem(editItem)
+
+            menu.addItem(NSMenuItem.separator())
         }
 
-        menu.addItem(NSMenuItem.separator())
+        // ── Quit ─────────────────────────────────────────────
 
-        // --- Quit ---
         let quitItem = NSMenuItem(title: "Quit BentoBox", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -145,25 +142,40 @@ class StatusBarController: NSObject {
 
     // MARK: - Actions
 
-    @objc func arrangeAllWindowsAction() {
-        arrangeAllWindows()
+    @objc func arrangeCurrentScreen() {
+        arrangeWindows(allScreens: false)
+    }
+
+    @objc func arrangeAllScreens() {
+        arrangeWindows(allScreens: true)
     }
 
     func arrangeAllWindows(template: LayoutTemplate? = nil) {
+        arrangeWindows(allScreens: false, template: template)
+    }
+
+    func arrangeWindows(allScreens: Bool, template: LayoutTemplate? = nil) {
         guard AccessibilityHelper.isAccessibilityEnabled() else {
             AccessibilityHelper.showPermissionAlert()
             return
         }
 
         let windows = windowManager.getVisibleWindows()
-        let screens = screenManager.getAllScreens()
         let gap = CGFloat(Preferences.shared.gapSize)
+
+        let screens: [NSScreen]
+        if allScreens {
+            screens = screenManager.getAllScreens()
+        } else if let current = screenManager.currentScreen() ?? NSScreen.main {
+            screens = [current]
+        } else {
+            return
+        }
 
         for screen in screens {
             let windowsOnScreen = screenManager.windowsOnScreen(windows, screen: screen)
             guard !windowsOnScreen.isEmpty else { continue }
 
-            // Use provided template, or the user's saved preference, or the default
             let tmpl: LayoutTemplate
             if let t = template, t.windowCount == windowsOnScreen.count {
                 tmpl = t
@@ -191,23 +203,8 @@ class StatusBarController: NSObject {
 
     @objc private func selectLayout(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? LayoutChoice else { return }
-
         Preferences.shared.setSelectedLayout(choice.template.name, forWindowCount: choice.windowCount)
-        arrangeAllWindows(template: choice.template)
-    }
-
-    @objc private func setGapSize(_ sender: NSMenuItem) {
-        Preferences.shared.gapSize = sender.tag
-
-        // Update checkmarks
-        if let gapMenu = sender.menu {
-            for item in gapMenu.items {
-                item.state = item.tag == sender.tag ? .on : .off
-            }
-        }
-
-        // Re-tile immediately with new gap size
-        arrangeAllWindows()
+        arrangeWindows(allScreens: false, template: choice.template)
     }
 
     @objc private func toggleEditMode() {
@@ -227,9 +224,95 @@ extension StatusBarController: NSMenuDelegate {
     }
 }
 
-// MARK: - Helper
+// MARK: - LayoutChoice
 
-private struct LayoutChoice {
+private class LayoutChoice: NSObject {
     let template: LayoutTemplate
     let windowCount: Int
+    init(template: LayoutTemplate, windowCount: Int) {
+        self.template = template
+        self.windowCount = windowCount
+    }
+}
+
+// MARK: - Inline Gap Stepper View (like Chrome zoom control)
+
+class GapStepperView: NSView {
+
+    var gapSize: Int = 16 { didSet { updateLabel() } }
+    var onChanged: ((Int) -> Void)?
+
+    private let label = NSTextField(labelWithString: "")
+    private let steps = [0, 4, 8, 12, 16, 20, 24, 32]
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setup()
+    }
+
+    private func setup() {
+        let title = NSTextField(labelWithString: "Gap")
+        title.font = .systemFont(ofSize: 13)
+        title.textColor = .labelColor
+        title.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(title)
+
+        let minus = NSButton(title: "\u{2212}", target: self, action: #selector(decrease))
+        minus.bezelStyle = .rounded
+        minus.font = .systemFont(ofSize: 14, weight: .medium)
+        minus.translatesAutoresizingMaskIntoConstraints = false
+        minus.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        addSubview(minus)
+
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        label.alignment = .center
+        label.textColor = .secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+
+        let plus = NSButton(title: "+", target: self, action: #selector(increase))
+        plus.bezelStyle = .rounded
+        plus.font = .systemFont(ofSize: 14, weight: .medium)
+        plus.translatesAutoresizingMaskIntoConstraints = false
+        plus.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        addSubview(plus)
+
+        NSLayoutConstraint.activate([
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            title.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            minus.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 12),
+            minus.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            label.leadingAnchor.constraint(equalTo: minus.trailingAnchor, constant: 4),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.widthAnchor.constraint(equalToConstant: 40),
+
+            plus.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 4),
+            plus.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+
+        updateLabel()
+    }
+
+    private func updateLabel() {
+        label.stringValue = "\(gapSize)px"
+    }
+
+    @objc private func decrease() {
+        guard let idx = steps.lastIndex(where: { $0 < gapSize }) else { return }
+        gapSize = steps[idx]
+        onChanged?(gapSize)
+    }
+
+    @objc private func increase() {
+        guard let idx = steps.firstIndex(where: { $0 > gapSize }) else { return }
+        gapSize = steps[idx]
+        onChanged?(gapSize)
+    }
 }

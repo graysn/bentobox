@@ -1,276 +1,326 @@
 import Cocoa
 
-// MARK: - Layout Templates
+// MARK: - Layout Templates (4-row x 6-column bento grid)
 
-/// A named layout template that defines how N windows are arranged.
+/// A named layout template on a 4x6 grid.
+/// Each cell spec defines which grid cells a window spans.
 struct LayoutTemplate: Equatable {
-    let name: String           // Display name, e.g. "Side by Side"
-    let icon: String           // ASCII art for the menu, e.g. "[ | ]"
-    let windowCount: Int       // How many windows this template handles
-    let cells: [CellSpec]      // Each window's cell placement
+    let name: String
+    let windowCount: Int
+    let cells: [CellSpec]
 
+    /// A window's placement on the 4x6 grid.
     struct CellSpec: Equatable {
-        let x: CGFloat      // Fractional x position (0.0 - 1.0)
-        let y: CGFloat      // Fractional y position (0.0 - 1.0)
-        let width: CGFloat   // Fractional width (0.0 - 1.0)
-        let height: CGFloat  // Fractional height (0.0 - 1.0)
+        let col: Int       // Starting column (0-5)
+        let row: Int       // Starting row (0-3)
+        let colSpan: Int   // Number of columns to span (1-6)
+        let rowSpan: Int   // Number of rows to span (1-4)
+    }
+
+    static let gridCols = 6
+    static let gridRows = 4
+}
+
+/// Generates an NSImage icon representing a layout template.
+struct LayoutIconRenderer {
+    static func icon(for template: LayoutTemplate, size: NSSize = NSSize(width: 36, height: 24)) -> NSImage {
+        let image = NSImage(size: size)
+        image.lockFocus()
+
+        let gap: CGFloat = 1.5
+        let cellW = (size.width - gap * CGFloat(LayoutTemplate.gridCols + 1)) / CGFloat(LayoutTemplate.gridCols)
+        let cellH = (size.height - gap * CGFloat(LayoutTemplate.gridRows + 1)) / CGFloat(LayoutTemplate.gridRows)
+
+        // Draw each window cell
+        for (i, cell) in template.cells.enumerated() {
+            let x = gap + CGFloat(cell.col) * (cellW + gap)
+            let y = size.height - gap - CGFloat(cell.row + cell.rowSpan) * (cellH + gap) + gap
+            let w = CGFloat(cell.colSpan) * cellW + CGFloat(cell.colSpan - 1) * gap
+            let h = CGFloat(cell.rowSpan) * cellH + CGFloat(cell.rowSpan - 1) * gap
+
+            let rect = NSRect(x: x, y: y, width: w, height: h)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5)
+
+            // Alternate colors for visual distinction
+            let colors: [NSColor] = [
+                .systemBlue, .systemIndigo, .systemTeal,
+                .systemOrange, .systemPink, .systemPurple,
+                .systemGreen, .systemYellow, .systemCyan
+            ]
+            let color = colors[i % colors.count].withAlphaComponent(0.55)
+            color.setFill()
+            path.fill()
+
+            // Light border
+            NSColor.labelColor.withAlphaComponent(0.15).setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+        }
+
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
     }
 }
 
-/// All available layout templates, grouped by window count.
+// MARK: - Template Library
+
 struct LayoutTemplates {
 
-    // MARK: - 1 Window
+    // ── 1 Window ─────────────────────────────────────────────
 
     static let fullscreen = LayoutTemplate(
-        name: "Full Screen", icon: "[    ]", windowCount: 1,
-        cells: [.init(x: 0, y: 0, width: 1, height: 1)]
+        name: "Full Screen", windowCount: 1,
+        cells: [.init(col: 0, row: 0, colSpan: 6, rowSpan: 4)]
     )
 
-    // MARK: - 2 Windows
+    // ── 2 Windows ────────────────────────────────────────────
 
-    static let sideBySide = LayoutTemplate(
-        name: "Side by Side", icon: "[ | ]", windowCount: 2,
+    static let twoEqual = LayoutTemplate(
+        name: "Equal Split", windowCount: 2,
         cells: [
-            .init(x: 0, y: 0, width: 0.5, height: 1),
-            .init(x: 0.5, y: 0, width: 0.5, height: 1),
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 4),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 4),
         ]
     )
 
-    static let leftWide2 = LayoutTemplate(
-        name: "Left Wide", icon: "[  | ]", windowCount: 2,
+    static let twoLeftWide = LayoutTemplate(
+        name: "Left Wide", windowCount: 2,
         cells: [
-            .init(x: 0, y: 0, width: 0.65, height: 1),
-            .init(x: 0.65, y: 0, width: 0.35, height: 1),
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
         ]
     )
 
-    static let rightWide2 = LayoutTemplate(
-        name: "Right Wide", icon: "[ |  ]", windowCount: 2,
+    static let twoRightWide = LayoutTemplate(
+        name: "Right Wide", windowCount: 2,
         cells: [
-            .init(x: 0, y: 0, width: 0.35, height: 1),
-            .init(x: 0.35, y: 0, width: 0.65, height: 1),
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 4),
+            .init(col: 2, row: 0, colSpan: 4, rowSpan: 4),
         ]
     )
 
-    static let topBottom2 = LayoutTemplate(
-        name: "Top / Bottom", icon: "[-]", windowCount: 2,
+    static let twoTopBottom = LayoutTemplate(
+        name: "Top / Bottom", windowCount: 2,
         cells: [
-            .init(x: 0, y: 0, width: 1, height: 0.5),
-            .init(x: 0, y: 0.5, width: 1, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 6, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 6, rowSpan: 2),
         ]
     )
 
-    // MARK: - 3 Windows
+    // ── 3 Windows ────────────────────────────────────────────
+
+    static let threeLeftStack = LayoutTemplate(
+        name: "1 Large + 2 Right", windowCount: 3,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
+        ]
+    )
+
+    static let threeRightStack = LayoutTemplate(
+        name: "2 Left + 1 Large", windowCount: 3,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 0, colSpan: 4, rowSpan: 4),
+        ]
+    )
 
     static let threeColumns = LayoutTemplate(
-        name: "Three Columns", icon: "[ | | ]", windowCount: 3,
+        name: "Three Columns", windowCount: 3,
         cells: [
-            .init(x: 0, y: 0, width: 1.0/3, height: 1),
-            .init(x: 1.0/3, y: 0, width: 1.0/3, height: 1),
-            .init(x: 2.0/3, y: 0, width: 1.0/3, height: 1),
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 4),
+            .init(col: 2, row: 0, colSpan: 2, rowSpan: 4),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
         ]
     )
 
-    static let leftWideRight2 = LayoutTemplate(
-        name: "1 Left + 2 Right", icon: "[  |:]", windowCount: 3,
+    static let threeTopWide = LayoutTemplate(
+        name: "1 Top + 2 Bottom", windowCount: 3,
         cells: [
-            .init(x: 0, y: 0, width: 0.6, height: 1),
-            .init(x: 0.6, y: 0, width: 0.4, height: 0.5),
-            .init(x: 0.6, y: 0.5, width: 0.4, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 6, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
         ]
     )
 
-    static let rightWideLeft2 = LayoutTemplate(
-        name: "2 Left + 1 Right", icon: "[:|  ]", windowCount: 3,
+    static let threeBottomWide = LayoutTemplate(
+        name: "2 Top + 1 Bottom", windowCount: 3,
         cells: [
-            .init(x: 0, y: 0, width: 0.4, height: 0.5),
-            .init(x: 0, y: 0.5, width: 0.4, height: 0.5),
-            .init(x: 0.4, y: 0, width: 0.6, height: 1),
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 6, rowSpan: 2),
         ]
     )
 
-    static let topWideBottom2 = LayoutTemplate(
-        name: "1 Top + 2 Bottom", icon: "[--]\n[|]", windowCount: 3,
+    // ── 4 Windows ────────────────────────────────────────────
+
+    static let fourGrid = LayoutTemplate(
+        name: "2x2 Grid", windowCount: 4,
         cells: [
-            .init(x: 0, y: 0, width: 1, height: 0.5),
-            .init(x: 0, y: 0.5, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0.5, width: 0.5, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
         ]
     )
 
-    // MARK: - 4 Windows
-
-    static let grid2x2 = LayoutTemplate(
-        name: "2x2 Grid", icon: "[:|:]", windowCount: 4,
+    static let fourLeftStack3 = LayoutTemplate(
+        name: "1 Large + 3 Stack", windowCount: 4,
         cells: [
-            .init(x: 0, y: 0, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0, width: 0.5, height: 0.5),
-            .init(x: 0, y: 0.5, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0.5, width: 0.5, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 1),
+            .init(col: 4, row: 1, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 3, colSpan: 2, rowSpan: 1),
         ]
     )
 
-    static let leftWideRight3 = LayoutTemplate(
-        name: "1 Left + 3 Right", icon: "[  |:]", windowCount: 4,
+    static let fourTopBottomPairs = LayoutTemplate(
+        name: "2 Wide + 2 Wide", windowCount: 4,
         cells: [
-            .init(x: 0, y: 0, width: 0.55, height: 1),
-            .init(x: 0.55, y: 0, width: 0.45, height: 1.0/3),
-            .init(x: 0.55, y: 1.0/3, width: 0.45, height: 1.0/3),
-            .init(x: 0.55, y: 2.0/3, width: 0.45, height: 1.0/3),
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 2),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 4, rowSpan: 2),
         ]
     )
 
     static let fourColumns = LayoutTemplate(
-        name: "Four Columns", icon: "[ | | | ]", windowCount: 4,
+        name: "Tall Bento", windowCount: 4,
         cells: [
-            .init(x: 0, y: 0, width: 0.25, height: 1),
-            .init(x: 0.25, y: 0, width: 0.25, height: 1),
-            .init(x: 0.5, y: 0, width: 0.25, height: 1),
-            .init(x: 0.75, y: 0, width: 0.25, height: 1),
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 3),
+            .init(col: 2, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 4),
+            .init(col: 0, row: 3, colSpan: 4, rowSpan: 1),
         ]
     )
 
-    static let topRow2BottomRow2 = LayoutTemplate(
-        name: "Wide Top + 2 Bottom", icon: "[--]\n[|]", windowCount: 4,
+    // ── 5 Windows ────────────────────────────────────────────
+
+    static let fiveTopTwoBottom3 = LayoutTemplate(
+        name: "2 Top + 3 Bottom", windowCount: 5,
         cells: [
-            .init(x: 0, y: 0, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0, width: 0.5, height: 0.5),
-            .init(x: 0, y: 0.5, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0.5, width: 0.5, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
         ]
     )
 
-    // MARK: - 5 Windows
-
-    static let top2Bottom3 = LayoutTemplate(
-        name: "2 Top + 3 Bottom", icon: "[ | ]\n[|||]", windowCount: 5,
+    static let fiveBento = LayoutTemplate(
+        name: "Bento", windowCount: 5,
         cells: [
-            .init(x: 0, y: 0, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0, width: 0.5, height: 0.5),
-            .init(x: 0, y: 0.5, width: 1.0/3, height: 0.5),
-            .init(x: 1.0/3, y: 0.5, width: 1.0/3, height: 0.5),
-            .init(x: 2.0/3, y: 0.5, width: 1.0/3, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 2),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
         ]
     )
 
-    static let top3Bottom2 = LayoutTemplate(
-        name: "3 Top + 2 Bottom", icon: "[|||]\n[ | ]", windowCount: 5,
+    static let fiveLeftRight = LayoutTemplate(
+        name: "1 Large + 4 Grid", windowCount: 5,
         cells: [
-            .init(x: 0, y: 0, width: 1.0/3, height: 0.5),
-            .init(x: 1.0/3, y: 0, width: 1.0/3, height: 0.5),
-            .init(x: 2.0/3, y: 0, width: 1.0/3, height: 0.5),
-            .init(x: 0, y: 0.5, width: 0.5, height: 0.5),
-            .init(x: 0.5, y: 0.5, width: 0.5, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 4),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 1, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 2, colSpan: 3, rowSpan: 1),
+            .init(col: 3, row: 3, colSpan: 3, rowSpan: 1),
         ]
     )
 
-    static let leftWideRight4 = LayoutTemplate(
-        name: "1 Left + 4 Right", icon: "[  |::]", windowCount: 5,
+    static let fiveMosaic = LayoutTemplate(
+        name: "Mosaic", windowCount: 5,
         cells: [
-            .init(x: 0, y: 0, width: 0.5, height: 1),
-            .init(x: 0.5, y: 0, width: 0.25, height: 0.5),
-            .init(x: 0.75, y: 0, width: 0.25, height: 0.5),
-            .init(x: 0.5, y: 0.5, width: 0.25, height: 0.5),
-            .init(x: 0.75, y: 0.5, width: 0.25, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 3, rowSpan: 3),
+            .init(col: 3, row: 0, colSpan: 3, rowSpan: 2),
+            .init(col: 3, row: 2, colSpan: 3, rowSpan: 2),
+            .init(col: 0, row: 3, colSpan: 2, rowSpan: 1),
+            .init(col: 2, row: 3, colSpan: 1, rowSpan: 1),
         ]
     )
 
-    // MARK: - 6+ Windows (dynamic grid fallback)
+    // ── 6 Windows ────────────────────────────────────────────
 
-    static let grid2x3 = LayoutTemplate(
-        name: "2x3 Grid", icon: "[:::]", windowCount: 6,
+    static let sixGrid = LayoutTemplate(
+        name: "2x3 Grid", windowCount: 6,
         cells: [
-            .init(x: 0, y: 0, width: 1.0/3, height: 0.5),
-            .init(x: 1.0/3, y: 0, width: 1.0/3, height: 0.5),
-            .init(x: 2.0/3, y: 0, width: 1.0/3, height: 0.5),
-            .init(x: 0, y: 0.5, width: 1.0/3, height: 0.5),
-            .init(x: 1.0/3, y: 0.5, width: 1.0/3, height: 0.5),
-            .init(x: 2.0/3, y: 0.5, width: 1.0/3, height: 0.5),
+            .init(col: 0, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 2),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
         ]
     )
 
-    static let grid3x3 = LayoutTemplate(
-        name: "3x3 Grid", icon: "[:::]", windowCount: 9,
-        cells: (0..<3).flatMap { row in
-            (0..<3).map { col in
-                LayoutTemplate.CellSpec(
-                    x: CGFloat(col) / 3, y: CGFloat(row) / 3,
-                    width: 1.0/3, height: 1.0/3
-                )
-            }
-        }
+    static let sixBento = LayoutTemplate(
+        name: "Bento", windowCount: 6,
+        cells: [
+            .init(col: 0, row: 0, colSpan: 4, rowSpan: 2),
+            .init(col: 4, row: 0, colSpan: 2, rowSpan: 1),
+            .init(col: 4, row: 1, colSpan: 2, rowSpan: 1),
+            .init(col: 0, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 2, row: 2, colSpan: 2, rowSpan: 2),
+            .init(col: 4, row: 2, colSpan: 2, rowSpan: 2),
+        ]
     )
 
-    /// Get all template options for a given window count.
-    static func templates(for windowCount: Int) -> [LayoutTemplate] {
-        switch windowCount {
-        case 1:
-            return [fullscreen]
-        case 2:
-            return [sideBySide, leftWide2, rightWide2, topBottom2]
-        case 3:
-            return [leftWideRight2, rightWideLeft2, threeColumns, topWideBottom2]
-        case 4:
-            return [grid2x2, leftWideRight3, topRow2BottomRow2, fourColumns]
-        case 5:
-            return [top2Bottom3, top3Bottom2, leftWideRight4]
-        case 6:
-            return [grid2x3]
-        default:
-            return [dynamicGrid(for: windowCount)]
-        }
-    }
+    // ── 7+ Dynamic ───────────────────────────────────────────
 
-    /// Default template for a given window count.
-    static func defaultTemplate(for windowCount: Int) -> LayoutTemplate {
-        switch windowCount {
-        case 1: return fullscreen
-        case 2: return sideBySide
-        case 3: return leftWideRight2
-        case 4: return grid2x2
-        case 5: return top2Bottom3
-        case 6: return grid2x3
-        default: return dynamicGrid(for: windowCount)
-        }
-    }
-
-    /// Generate a dynamic grid for arbitrary window counts.
     static func dynamicGrid(for n: Int) -> LayoutTemplate {
         guard n > 0 else {
-            return LayoutTemplate(name: "Empty", icon: "[ ]", windowCount: 0, cells: [])
+            return LayoutTemplate(name: "Empty", windowCount: 0, cells: [])
         }
-        let cols = Int(ceil(sqrt(Double(n))))
+        // Use a grid that fills 4 rows, compute cols per row
+        let cols = Int(ceil(Double(n) / 4.0))
         let rows = Int(ceil(Double(n) / Double(cols)))
+        let gridCols = 6
+        let gridRows = 4
 
         var cells: [LayoutTemplate.CellSpec] = []
         for i in 0..<n {
-            let row = i / cols
-            let col = i % cols
-            // For the last row, center windows if fewer than cols
-            let windowsInRow = (row == rows - 1) ? n - row * cols : cols
-            let cellWidth = 1.0 / CGFloat(windowsInRow)
-            let colInRow = col  // col index within the row
-            let xOffset: CGFloat
-            if windowsInRow < cols {
-                // Center the partial last row
-                let totalWidth = CGFloat(windowsInRow) * cellWidth
-                xOffset = (1.0 - totalWidth) / 2 + CGFloat(colInRow) * cellWidth
-            } else {
-                xOffset = CGFloat(col) * cellWidth
-            }
+            let r = i / cols
+            let c = i % cols
+            let windowsInRow = (r == rows - 1) ? n - r * cols : cols
+            let cellColSpan = gridCols / windowsInRow
+            let cellRowSpan = gridRows / rows
+            let startCol = c * cellColSpan
+            let startRow = r * cellRowSpan
 
-            cells.append(.init(
-                x: xOffset,
-                y: CGFloat(row) / CGFloat(rows),
-                width: cellWidth,
-                height: 1.0 / CGFloat(rows)
-            ))
+            cells.append(.init(col: startCol, row: startRow, colSpan: cellColSpan, rowSpan: cellRowSpan))
         }
 
-        return LayoutTemplate(
-            name: "\(rows)x\(cols) Grid", icon: "[grid]", windowCount: n, cells: cells
-        )
+        return LayoutTemplate(name: "\(n) Windows", windowCount: n, cells: cells)
+    }
+
+    // ── Template registry ────────────────────────────────────
+
+    static func templates(for count: Int) -> [LayoutTemplate] {
+        switch count {
+        case 1: return [fullscreen]
+        case 2: return [twoEqual, twoLeftWide, twoRightWide, twoTopBottom]
+        case 3: return [threeLeftStack, threeRightStack, threeColumns, threeTopWide, threeBottomWide]
+        case 4: return [fourGrid, fourLeftStack3, fourTopBottomPairs, fourColumns]
+        case 5: return [fiveBento, fiveTopTwoBottom3, fiveLeftRight, fiveMosaic]
+        case 6: return [sixGrid, sixBento]
+        default: return [dynamicGrid(for: count)]
+        }
+    }
+
+    static func defaultTemplate(for count: Int) -> LayoutTemplate {
+        switch count {
+        case 1: return fullscreen
+        case 2: return twoEqual
+        case 3: return threeLeftStack
+        case 4: return fourGrid
+        case 5: return fiveBento
+        case 6: return sixGrid
+        default: return dynamicGrid(for: count)
+        }
     }
 }
 
@@ -278,7 +328,7 @@ struct LayoutTemplates {
 
 class LayoutEngine {
 
-    /// Apply a layout template to windows on a screen.
+    /// Convert a template into absolute window frames for a screen.
     func computeLayout(
         windows: [ManagedWindow],
         screenFrame: CGRect,
@@ -293,41 +343,44 @@ class LayoutEngine {
         }
 
         let tmpl = template ?? LayoutTemplates.defaultTemplate(for: windows.count)
-        let adjustedFrame = convertScreenFrame(screenFrame)
+        let cgFrame = convertScreenFrame(screenFrame)
 
         // Sort windows: large apps first so they get the bigger cells
         let sorted = windows.sorted { $0.appCategory.rawValue > $1.appCategory.rawValue }
 
+        // Compute grid cell dimensions
+        let totalGapH = gapSize * CGFloat(LayoutTemplate.gridCols + 1)
+        let totalGapV = gapSize * CGFloat(LayoutTemplate.gridRows + 1)
+        let unitW = (cgFrame.width - totalGapH) / CGFloat(LayoutTemplate.gridCols)
+        let unitH = (cgFrame.height - totalGapV) / CGFloat(LayoutTemplate.gridRows)
+
         var assignments: [WindowAssignment] = []
-        let usableWidth = adjustedFrame.width
-        let usableHeight = adjustedFrame.height
 
         for (i, window) in sorted.enumerated() {
             guard i < tmpl.cells.count else { break }
             let cell = tmpl.cells[i]
 
-            // Convert fractional coordinates to absolute coordinates with gaps
-            let cellX = adjustedFrame.origin.x + gapSize + cell.x * (usableWidth - gapSize)
-            let cellY = adjustedFrame.origin.y + gapSize + cell.y * (usableHeight - gapSize)
-            let cellW = cell.width * (usableWidth - gapSize) - gapSize
-            let cellH = cell.height * (usableHeight - gapSize) - gapSize
+            let x = cgFrame.origin.x + gapSize + CGFloat(cell.col) * (unitW + gapSize)
+            let y = cgFrame.origin.y + gapSize + CGFloat(cell.row) * (unitH + gapSize)
+            let w = CGFloat(cell.colSpan) * unitW + CGFloat(cell.colSpan - 1) * gapSize
+            let h = CGFloat(cell.rowSpan) * unitH + CGFloat(cell.rowSpan - 1) * gapSize
 
-            let frame = CGRect(x: cellX, y: cellY, width: cellW, height: cellH)
-            assignments.append(WindowAssignment(window: window, frame: frame, row: 0, col: i))
+            let frame = CGRect(x: x, y: y, width: w, height: h)
+            assignments.append(WindowAssignment(window: window, frame: frame, row: cell.row, col: cell.col))
         }
 
-        // Derive grid spec from template for overlay compatibility
-        let grid = GridSpec(rows: 1, cols: sorted.count)
-        let colWidths = assignments.map { $0.frame.width }
-        let rowHeights = assignments.isEmpty ? [] : [assignments[0].frame.height]
+        // Derive grid info for the BentoLayout struct
+        let colWidths = (0..<LayoutTemplate.gridCols).map { _ in unitW }
+        let rowHeights = (0..<LayoutTemplate.gridRows).map { _ in unitH }
 
         return BentoLayout(
             screenFrame: screenFrame, gapSize: gapSize, assignments: assignments,
-            grid: grid, columnWidths: colWidths, rowHeights: rowHeights
+            grid: GridSpec(rows: LayoutTemplate.gridRows, cols: LayoutTemplate.gridCols),
+            columnWidths: colWidths, rowHeights: rowHeights
         )
     }
 
-    /// Convert NSScreen frame (origin at bottom-left) to CG coordinates (origin at top-left).
+    /// Convert NSScreen frame (bottom-left origin) to CG/AX coordinates (top-left origin).
     private func convertScreenFrame(_ screenFrame: CGRect) -> CGRect {
         guard let mainScreen = NSScreen.screens.first else { return screenFrame }
         let mainHeight = mainScreen.frame.height

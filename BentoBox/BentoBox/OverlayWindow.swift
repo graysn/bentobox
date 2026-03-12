@@ -2,15 +2,18 @@ import Cocoa
 
 /// The type of handle being interacted with.
 enum HandleType {
-    case verticalDivider(colIndex: Int)    // Between column colIndex and colIndex+1
-    case horizontalDivider(rowIndex: Int)  // Between row rowIndex and rowIndex+1
+    case verticalDivider(colIndex: Int)
+    case horizontalDivider(rowIndex: Int)
     case leftEdge
     case rightEdge
     case topEdge
     case bottomEdge
 }
 
-/// Transparent overlay window that draws resize handles between bento cells.
+// MARK: - Edit Overlay Window (semi-transparent background)
+
+/// Full-screen semi-transparent overlay shown during edit mode.
+/// Draws the bento grid cells and highlights the active/hovered cell.
 class OverlayWindow: NSWindow {
 
     private let overlayView: OverlayView
@@ -19,7 +22,7 @@ class OverlayWindow: NSWindow {
         overlayView = OverlayView(frame: screen.frame)
 
         super.init(
-            contentRect: screen.frame,
+            contentRect: screen.visibleFrame,
             styleMask: .borderless,
             backing: .buffered,
             defer: false,
@@ -28,154 +31,321 @@ class OverlayWindow: NSWindow {
 
         self.level = .floating
         self.isOpaque = false
-        self.backgroundColor = .clear
+        self.backgroundColor = NSColor.black.withAlphaComponent(0.25)
         self.hasShadow = false
         self.collectionBehavior = [.canJoinAllSpaces, .stationary]
-        self.ignoresMouseEvents = true // Start inactive
+        self.ignoresMouseEvents = false
         self.contentView = overlayView
     }
 
-    /// Show the overlay with handle lines for the given layout.
     func showHandles(layout: BentoLayout) {
         overlayView.layout = layout
-        overlayView.hoveredHandle = nil
+        overlayView.hoveredIndex = nil
+        overlayView.dragSourceIndex = nil
+        overlayView.dragTargetIndex = nil
         overlayView.needsDisplay = true
-        self.ignoresMouseEvents = false
         self.orderFrontRegardless()
     }
 
-    /// Hide the overlay.
     func hideHandles() {
-        self.ignoresMouseEvents = true
         self.orderOut(nil)
     }
 
-    /// Update which handle is being hovered.
     func setHoveredHandle(_ handle: HandleType?) {
-        overlayView.hoveredHandle = handle
-        overlayView.needsDisplay = true
+        // Not used in new design
     }
 
-    /// Update the layout (e.g., after a drag resize).
     func updateLayout(_ layout: BentoLayout) {
         overlayView.layout = layout
         overlayView.needsDisplay = true
     }
+
+    func setHoveredCell(_ index: Int?) {
+        overlayView.hoveredIndex = index
+        overlayView.needsDisplay = true
+    }
+
+    func setDragState(source: Int?, target: Int?) {
+        overlayView.dragSourceIndex = source
+        overlayView.dragTargetIndex = target
+        overlayView.needsDisplay = true
+    }
+
+    /// Returns the index of the assignment whose frame contains the point (in CG coords).
+    func assignmentIndex(at cgPoint: CGPoint) -> Int? {
+        return overlayView.assignmentIndex(at: cgPoint)
+    }
 }
 
-/// Custom view that draws the resize handle lines.
+// MARK: - Overlay View (draws bento cells)
+
 class OverlayView: NSView {
 
     var layout: BentoLayout?
-    var hoveredHandle: HandleType?
+    var hoveredIndex: Int?
+    var dragSourceIndex: Int?
+    var dragTargetIndex: Int?
+    var hoveredHandle: HandleType? // kept for API compat
 
-    private let handleThickness: CGFloat = 4
-    private let handleHitZone: CGFloat = 12 // Larger area for mouse detection
-    private let normalColor = NSColor.systemBlue.withAlphaComponent(0.3)
-    private let hoveredColor = NSColor.systemBlue.withAlphaComponent(0.7)
+    private let cellColors: [NSColor] = [
+        .systemBlue, .systemIndigo, .systemTeal,
+        .systemOrange, .systemPink, .systemPurple,
+        .systemGreen, .systemCyan
+    ]
 
     override func draw(_ dirtyRect: NSRect) {
         guard let layout = layout else { return }
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        guard let mainScreen = NSScreen.screens.first else { return }
+        let mainHeight = mainScreen.frame.height
 
-        let screenOrigin = layout.screenFrame.origin
-        let gap = layout.gapSize
+        for (i, assignment) in layout.assignments.enumerated() {
+            // Convert CG coordinates (top-left origin) to NSView coordinates (bottom-left origin)
+            let cgFrame = assignment.frame
+            let nsY = mainHeight - cgFrame.origin.y - cgFrame.height
+            let rect = NSRect(x: cgFrame.origin.x, y: nsY, width: cgFrame.width, height: cgFrame.height)
 
-        // Draw vertical dividers (between columns)
-        var x = screenOrigin.x + gap
-        for i in 0..<layout.grid.cols - 1 {
-            x += layout.columnWidths[i]
-            let dividerX = x + gap / 2
+            // Clip to our view bounds
+            let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
 
-            let isHovered: Bool
-            if case .verticalDivider(let idx) = hoveredHandle, idx == i {
-                isHovered = true
+            // Background color
+            let baseColor = cellColors[i % cellColors.count]
+            let isSource = dragSourceIndex == i
+            let isTarget = dragTargetIndex == i
+            let isHovered = hoveredIndex == i
+
+            if isSource {
+                baseColor.withAlphaComponent(0.15).setFill()
+            } else if isTarget {
+                NSColor.white.withAlphaComponent(0.3).setFill()
+            } else if isHovered {
+                baseColor.withAlphaComponent(0.25).setFill()
             } else {
-                isHovered = false
+                baseColor.withAlphaComponent(0.1).setFill()
             }
+            path.fill()
 
-            let color = isHovered ? hoveredColor : normalColor
-            context.setFillColor(color.cgColor)
+            // Border
+            let borderAlpha: CGFloat = isTarget ? 0.9 : (isHovered ? 0.6 : 0.35)
+            baseColor.withAlphaComponent(borderAlpha).setStroke()
+            path.lineWidth = isTarget ? 3 : 2
+            path.stroke()
 
-            let rect = CGRect(
-                x: dividerX - handleThickness / 2,
-                y: screenOrigin.y + gap,
-                width: handleThickness,
-                height: layout.screenFrame.height - gap * 2
-            )
-            context.fill(rect)
-
-            x += gap
-        }
-
-        // Draw horizontal dividers (between rows)
-        var y = screenOrigin.y + gap
-        for i in 0..<layout.grid.rows - 1 {
-            y += layout.rowHeights[i]
-            let dividerY = y + gap / 2
-
-            let isHovered: Bool
-            if case .horizontalDivider(let idx) = hoveredHandle, idx == i {
-                isHovered = true
-            } else {
-                isHovered = false
-            }
-
-            let color = isHovered ? hoveredColor : normalColor
-            context.setFillColor(color.cgColor)
-
-            let rect = CGRect(
-                x: screenOrigin.x + gap,
-                y: dividerY - handleThickness / 2,
-                width: layout.screenFrame.width - gap * 2,
-                height: handleThickness
-            )
-            context.fill(rect)
-
-            y += gap
-        }
-
-        // Draw subtle outlines around each cell
-        context.setStrokeColor(NSColor.systemBlue.withAlphaComponent(0.15).cgColor)
-        context.setLineWidth(1)
-        for assignment in layout.assignments {
-            let cellRect = assignment.frame
-            // Convert from CG to NSView coordinates if needed
-            context.stroke(cellRect)
+            // Window name label
+            let name = assignment.window.ownerName
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.8),
+            ]
+            let labelSize = (name as NSString).size(withAttributes: attrs)
+            let labelX = rect.midX - labelSize.width / 2
+            let labelY = rect.midY - labelSize.height / 2
+            (name as NSString).draw(at: NSPoint(x: labelX, y: labelY), withAttributes: attrs)
         }
     }
 
-    /// Determine which handle (if any) is near the given point.
-    func handleAt(point: CGPoint) -> HandleType? {
+    /// Find which assignment contains the given CG point.
+    func assignmentIndex(at cgPoint: CGPoint) -> Int? {
         guard let layout = layout else { return nil }
-
-        let screenOrigin = layout.screenFrame.origin
-        let gap = layout.gapSize
-
-        // Check vertical dividers
-        var x = screenOrigin.x + gap
-        for i in 0..<layout.grid.cols - 1 {
-            x += layout.columnWidths[i]
-            let dividerX = x + gap / 2
-
-            if abs(point.x - dividerX) < handleHitZone {
-                return .verticalDivider(colIndex: i)
+        for (i, assignment) in layout.assignments.enumerated() {
+            if assignment.frame.contains(cgPoint) {
+                return i
             }
-            x += gap
         }
-
-        // Check horizontal dividers
-        var y = screenOrigin.y + gap
-        for i in 0..<layout.grid.rows - 1 {
-            y += layout.rowHeights[i]
-            let dividerY = y + gap / 2
-
-            if abs(point.y - dividerY) < handleHitZone {
-                return .horizontalDivider(rowIndex: i)
-            }
-            y += gap
-        }
-
         return nil
+    }
+
+    /// For compat — not used in new edit mode.
+    func handleAt(point: CGPoint) -> HandleType? {
+        return nil
+    }
+}
+
+// MARK: - Floating Pill Toast (edit mode controls)
+
+class EditPillWindow: NSWindow {
+
+    var onLayoutSelected: ((LayoutTemplate) -> Void)?
+    var onGapChanged: ((Int) -> Void)?
+    var onCancel: (() -> Void)?
+    var onSave: (() -> Void)?
+
+    private var gapStepper: GapStepperView?
+    private var windowCount: Int = 0
+
+    init() {
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 52),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+
+        self.level = .floating + 1
+        self.isOpaque = false
+        self.backgroundColor = .clear
+        self.hasShadow = true
+        self.collectionBehavior = [.canJoinAllSpaces, .stationary]
+    }
+
+    func configure(windowCount: Int, currentGap: Int, currentLayoutName: String?) {
+        self.windowCount = windowCount
+
+        guard let contentView = self.contentView else { return }
+        contentView.subviews.forEach { $0.removeFromSuperview() }
+
+        // Background pill
+        let pill = NSVisualEffectView(frame: contentView.bounds)
+        pill.material = .hudWindow
+        pill.state = .active
+        pill.blendingMode = .behindWindow
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 14
+        pill.layer?.masksToBounds = true
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(pill)
+
+        NSLayoutConstraint.activate([
+            pill.topAnchor.constraint(equalTo: contentView.topAnchor),
+            pill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            pill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            pill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+        ])
+
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 8
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+        pill.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: pill.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: pill.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
+        ])
+
+        // Layout template buttons
+        let templates = LayoutTemplates.templates(for: windowCount)
+        for template in templates {
+            let btn = NSButton(frame: .zero)
+            btn.image = LayoutIconRenderer.icon(for: template, size: NSSize(width: 36, height: 24))
+            btn.imagePosition = .imageOnly
+            btn.isBordered = false
+            btn.wantsLayer = true
+            btn.layer?.cornerRadius = 4
+
+            if template.name == currentLayoutName {
+                btn.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.3).cgColor
+            }
+
+            btn.target = self
+            btn.action = #selector(layoutButtonClicked(_:))
+            btn.tag = templates.firstIndex(of: template) ?? 0
+
+            let w = btn.widthAnchor.constraint(equalToConstant: 40)
+            let h = btn.heightAnchor.constraint(equalToConstant: 28)
+            w.isActive = true
+            h.isActive = true
+
+            stack.addArrangedSubview(btn)
+        }
+
+        // Separator
+        let sep1 = makeSeparator()
+        stack.addArrangedSubview(sep1)
+
+        // Gap stepper
+        let gapLabel = NSTextField(labelWithString: "Gap")
+        gapLabel.font = .systemFont(ofSize: 11)
+        gapLabel.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(gapLabel)
+
+        let minus = NSButton(title: "\u{2212}", target: self, action: #selector(decreaseGap))
+        minus.bezelStyle = .rounded
+        minus.controlSize = .small
+        minus.font = .systemFont(ofSize: 12, weight: .medium)
+        stack.addArrangedSubview(minus)
+
+        let gapValue = NSTextField(labelWithString: "\(currentGap)px")
+        gapValue.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        gapValue.textColor = .labelColor
+        gapValue.alignment = .center
+        gapValue.tag = 999
+        let gvw = gapValue.widthAnchor.constraint(equalToConstant: 32)
+        gvw.isActive = true
+        stack.addArrangedSubview(gapValue)
+
+        let plus = NSButton(title: "+", target: self, action: #selector(increaseGap))
+        plus.bezelStyle = .rounded
+        plus.controlSize = .small
+        plus.font = .systemFont(ofSize: 12, weight: .medium)
+        stack.addArrangedSubview(plus)
+
+        // Separator
+        let sep2 = makeSeparator()
+        stack.addArrangedSubview(sep2)
+
+        // Cancel / Done
+        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelAction))
+        cancel.bezelStyle = .rounded
+        cancel.controlSize = .small
+        stack.addArrangedSubview(cancel)
+
+        let done = NSButton(title: "Done", target: self, action: #selector(saveAction))
+        done.bezelStyle = .rounded
+        done.controlSize = .small
+        done.keyEquivalent = "\r"
+        stack.addArrangedSubview(done)
+
+        // Size to fit
+        let totalWidth = stack.fittingSize.width + 24
+        self.setContentSize(NSSize(width: totalWidth, height: 52))
+
+        // Position at top-center of screen
+        if let screen = NSScreen.main {
+            let x = screen.frame.midX - totalWidth / 2
+            let y = screen.visibleFrame.maxY - 70
+            self.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+    }
+
+    private func makeSeparator() -> NSView {
+        let sep = NSView()
+        sep.wantsLayer = true
+        sep.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        sep.translatesAutoresizingMaskIntoConstraints = false
+        sep.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        sep.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        return sep
+    }
+
+    private var gapSteps = [0, 4, 8, 12, 16, 20, 24, 32]
+
+    @objc private func layoutButtonClicked(_ sender: NSButton) {
+        let templates = LayoutTemplates.templates(for: windowCount)
+        guard sender.tag < templates.count else { return }
+        onLayoutSelected?(templates[sender.tag])
+    }
+
+    @objc private func decreaseGap() {
+        let current = Preferences.shared.gapSize
+        guard let idx = gapSteps.lastIndex(where: { $0 < current }) else { return }
+        onGapChanged?(gapSteps[idx])
+    }
+
+    @objc private func increaseGap() {
+        let current = Preferences.shared.gapSize
+        guard let idx = gapSteps.firstIndex(where: { $0 > current }) else { return }
+        onGapChanged?(gapSteps[idx])
+    }
+
+    @objc private func cancelAction() {
+        onCancel?()
+    }
+
+    @objc private func saveAction() {
+        onSave?()
     }
 }

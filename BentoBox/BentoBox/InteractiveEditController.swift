@@ -1,33 +1,42 @@
 import Cocoa
 
-/// Manages the interactive edit mode for adjusting window proportions.
-/// Activated via the menu bar "Edit Layout" toggle. Shows overlay handles
-/// on dividers that can be dragged to resize adjacent windows.
+/// Manages the interactive edit mode.
+///
+/// When activated:
+/// - Shows a semi-transparent overlay on each screen with the bento cells drawn
+/// - Shows a floating pill at the top with layout icons, gap +/-, Cancel/Done
+/// - User can drag a window cell onto another to swap their positions
+/// - Pressing Escape or clicking Cancel reverts changes
 class InteractiveEditController {
 
     private var overlayWindows: [OverlayWindow] = []
+    private var pillWindow: EditPillWindow?
     private(set) var isEditModeActive = false
+
     private var mouseDownMonitor: Any?
     private var mouseDragMonitor: Any?
     private var mouseUpMonitor: Any?
     private var mouseMoveMonitor: Any?
-    private var localMouseMoveMonitor: Any?
+    private var keyMonitor: Any?
     private var localMouseDownMonitor: Any?
     private var localMouseDragMonitor: Any?
     private var localMouseUpMonitor: Any?
-    private var keyMonitor: Any?
+    private var localMouseMoveMonitor: Any?
 
-    private var activeHandle: HandleType?
-    private var dragStartPoint: CGPoint?
-    private var dragStartLayout: BentoLayout?
+    private var dragSourceIndex: Int?
+    private var isDragging = false
 
     private let windowManager = WindowManager()
+    private let layoutEngine = LayoutEngine()
+
+    // Snapshot to revert on cancel
+    private var snapshotAssignments: [(window: ManagedWindow, frame: CGRect)] = []
 
     func teardown() {
         deactivateEditMode()
     }
 
-    // MARK: - Activation
+    // MARK: - Toggle
 
     func toggleEditMode() {
         if isEditModeActive {
@@ -37,6 +46,8 @@ class InteractiveEditController {
         }
     }
 
+    // MARK: - Activate
+
     func activateEditMode() {
         guard !isEditModeActive else { return }
 
@@ -45,6 +56,15 @@ class InteractiveEditController {
 
         isEditModeActive = true
 
+        // Save current positions for cancel/revert
+        snapshotAssignments = []
+        for layout in layouts {
+            for assignment in layout.assignments {
+                snapshotAssignments.append((window: assignment.window, frame: assignment.frame))
+            }
+        }
+
+        // Create overlay per screen
         for screen in NSScreen.screens {
             if let layout = BentoLayoutState.shared.getLayout(forScreen: screen) {
                 let overlay = OverlayWindow(screen: screen)
@@ -53,219 +73,291 @@ class InteractiveEditController {
             }
         }
 
-        setupMouseMonitors()
+        // Create floating pill
+        let pill = EditPillWindow()
+        let firstLayout = layouts.first!
+        let savedName = Preferences.shared.selectedLayoutName(forWindowCount: firstLayout.assignments.count)
+        pill.configure(
+            windowCount: firstLayout.assignments.count,
+            currentGap: Preferences.shared.gapSize,
+            currentLayoutName: savedName ?? LayoutTemplates.defaultTemplate(for: firstLayout.assignments.count).name
+        )
 
-        // Press Escape to exit edit mode
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { // Escape
-                self?.deactivateEditMode()
-                return nil
-            }
-            return event
+        pill.onLayoutSelected = { [weak self] template in
+            self?.applyTemplate(template)
         }
+        pill.onGapChanged = { [weak self] newGap in
+            Preferences.shared.gapSize = newGap
+            self?.reapplyCurrentLayout()
+            self?.refreshPill()
+        }
+        pill.onCancel = { [weak self] in
+            self?.revertAndExit()
+        }
+        pill.onSave = { [weak self] in
+            self?.deactivateEditMode()
+        }
+
+        pill.orderFrontRegardless()
+        self.pillWindow = pill
+
+        setupMonitors()
     }
+
+    // MARK: - Deactivate
 
     func deactivateEditMode() {
         guard isEditModeActive else { return }
         isEditModeActive = false
-
-        finishDrag()
 
         for overlay in overlayWindows {
             overlay.hideHandles()
         }
         overlayWindows.removeAll()
 
-        removeMouseMonitors()
+        pillWindow?.orderOut(nil)
+        pillWindow = nil
 
-        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        removeMonitors()
+        snapshotAssignments.removeAll()
     }
 
-    // MARK: - Mouse Monitoring
+    private func revertAndExit() {
+        // Move windows back to their original positions
+        for snap in snapshotAssignments {
+            windowManager.moveAndResize(window: snap.window, to: snap.frame)
+        }
+        deactivateEditMode()
+    }
 
-    private func setupMouseMonitors() {
-        mouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+    // MARK: - Template / Layout Application
+
+    private func applyTemplate(_ template: LayoutTemplate) {
+        Preferences.shared.setSelectedLayout(template.name, forWindowCount: template.windowCount)
+
+        for screen in NSScreen.screens {
+            guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { continue }
+            let windows = layout.assignments.map { $0.window }
+
+            let newLayout = layoutEngine.computeLayout(
+                windows: windows,
+                screenFrame: screen.visibleFrame,
+                gapSize: CGFloat(Preferences.shared.gapSize),
+                template: template
+            )
+
+            for assignment in newLayout.assignments {
+                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
+            }
+
+            BentoLayoutState.shared.setLayout(newLayout, forScreen: screen)
+
+            // Update overlay
+            for overlay in overlayWindows {
+                if overlay.screen == screen {
+                    overlay.updateLayout(newLayout)
+                }
+            }
+        }
+
+        refreshPill()
+    }
+
+    private func reapplyCurrentLayout() {
+        for screen in NSScreen.screens {
+            guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { continue }
+            let windows = layout.assignments.map { $0.window }
+            let count = windows.count
+
+            let tmpl: LayoutTemplate
+            if let savedName = Preferences.shared.selectedLayoutName(forWindowCount: count),
+               let saved = LayoutTemplates.templates(for: count).first(where: { $0.name == savedName }) {
+                tmpl = saved
+            } else {
+                tmpl = LayoutTemplates.defaultTemplate(for: count)
+            }
+
+            let newLayout = layoutEngine.computeLayout(
+                windows: windows,
+                screenFrame: screen.visibleFrame,
+                gapSize: CGFloat(Preferences.shared.gapSize),
+                template: tmpl
+            )
+
+            for assignment in newLayout.assignments {
+                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
+            }
+
+            BentoLayoutState.shared.setLayout(newLayout, forScreen: screen)
+
+            for overlay in overlayWindows {
+                if overlay.screen == screen {
+                    overlay.updateLayout(newLayout)
+                }
+            }
+        }
+    }
+
+    private func refreshPill() {
+        guard let layout = BentoLayoutState.shared.getAllLayouts().first else { return }
+        let savedName = Preferences.shared.selectedLayoutName(forWindowCount: layout.assignments.count)
+        pillWindow?.configure(
+            windowCount: layout.assignments.count,
+            currentGap: Preferences.shared.gapSize,
+            currentLayoutName: savedName ?? LayoutTemplates.defaultTemplate(for: layout.assignments.count).name
+        )
+    }
+
+    // MARK: - Mouse Monitoring (window drag-swap)
+
+    private func setupMonitors() {
+        mouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
             self?.handleMouseMoved()
         }
-
-        mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+        mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
             self?.handleMouseDown()
         }
-
-        mouseDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
+        mouseDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in
             self?.handleMouseDragged()
         }
-
-        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
             self?.handleMouseUp()
         }
 
-        // Also monitor local events for when overlay windows have focus
         localMouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-            self?.handleMouseMoved()
-            return event
+            self?.handleMouseMoved(); return event
         }
         localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            self?.handleMouseDown()
-            return event
+            self?.handleMouseDown(); return event
         }
         localMouseDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
-            self?.handleMouseDragged()
-            return event
+            self?.handleMouseDragged(); return event
         }
         localMouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            self?.handleMouseUp()
+            self?.handleMouseUp(); return event
+        }
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { // Escape
+                self?.revertAndExit()
+                return nil
+            }
             return event
         }
     }
 
-    private func removeMouseMonitors() {
-        if let m = mouseMoveMonitor { NSEvent.removeMonitor(m); mouseMoveMonitor = nil }
-        if let m = mouseDownMonitor { NSEvent.removeMonitor(m); mouseDownMonitor = nil }
-        if let m = mouseDragMonitor { NSEvent.removeMonitor(m); mouseDragMonitor = nil }
-        if let m = mouseUpMonitor { NSEvent.removeMonitor(m); mouseUpMonitor = nil }
-        if let m = localMouseMoveMonitor { NSEvent.removeMonitor(m); localMouseMoveMonitor = nil }
-        if let m = localMouseDownMonitor { NSEvent.removeMonitor(m); localMouseDownMonitor = nil }
-        if let m = localMouseDragMonitor { NSEvent.removeMonitor(m); localMouseDragMonitor = nil }
-        if let m = localMouseUpMonitor { NSEvent.removeMonitor(m); localMouseUpMonitor = nil }
+    private func removeMonitors() {
+        [mouseMoveMonitor, mouseDownMonitor, mouseDragMonitor, mouseUpMonitor,
+         localMouseMoveMonitor, localMouseDownMonitor, localMouseDragMonitor, localMouseUpMonitor,
+         keyMonitor].compactMap { $0 }.forEach { NSEvent.removeMonitor($0) }
+
+        mouseMoveMonitor = nil
+        mouseDownMonitor = nil
+        mouseDragMonitor = nil
+        mouseUpMonitor = nil
+        localMouseMoveMonitor = nil
+        localMouseDownMonitor = nil
+        localMouseDragMonitor = nil
+        localMouseUpMonitor = nil
+        keyMonitor = nil
     }
 
     private func handleMouseMoved() {
-        let cgPoint = convertToCGCoordinates(NSEvent.mouseLocation)
+        let cgPoint = convertToCG(NSEvent.mouseLocation)
 
         for overlay in overlayWindows {
-            if let overlayView = overlay.contentView as? OverlayView {
-                let handle = overlayView.handleAt(point: cgPoint)
-                overlay.setHoveredHandle(handle)
+            let idx = overlay.assignmentIndex(at: cgPoint)
+            overlay.setHoveredCell(idx)
+        }
 
-                if handle != nil {
-                    switch handle! {
-                    case .verticalDivider, .leftEdge, .rightEdge:
-                        NSCursor.resizeLeftRight.set()
-                    case .horizontalDivider, .topEdge, .bottomEdge:
-                        NSCursor.resizeUpDown.set()
-                    }
-                } else {
-                    NSCursor.arrow.set()
-                }
-            }
+        // Set cursor
+        if overlayWindows.contains(where: { $0.assignmentIndex(at: cgPoint) != nil }) {
+            NSCursor.openHand.set()
+        } else {
+            NSCursor.arrow.set()
         }
     }
 
     private func handleMouseDown() {
-        let cgPoint = convertToCGCoordinates(NSEvent.mouseLocation)
-        dragStartPoint = cgPoint
+        let cgPoint = convertToCG(NSEvent.mouseLocation)
 
         for overlay in overlayWindows {
-            if let overlayView = overlay.contentView as? OverlayView {
-                if let handle = overlayView.handleAt(point: cgPoint) {
-                    activeHandle = handle
-                    if let screen = overlay.screen,
-                       let layout = BentoLayoutState.shared.getLayout(forScreen: screen) {
-                        dragStartLayout = layout
-                    }
-                    return
-                }
+            if let idx = overlay.assignmentIndex(at: cgPoint) {
+                dragSourceIndex = idx
+                isDragging = true
+                overlay.setDragState(source: idx, target: nil)
+                NSCursor.closedHand.set()
+                return
             }
         }
-
-        // Clicked outside any handle — exit edit mode
-        deactivateEditMode()
     }
 
     private func handleMouseDragged() {
-        guard let startPoint = dragStartPoint,
-              let layout = dragStartLayout,
-              let handle = activeHandle else { return }
+        guard isDragging, let sourceIdx = dragSourceIndex else { return }
+        let cgPoint = convertToCG(NSEvent.mouseLocation)
 
-        let cgPoint = convertToCGCoordinates(NSEvent.mouseLocation)
-        var updatedLayout = layout
-
-        switch handle {
-        case .verticalDivider(let colIndex):
-            guard colIndex < layout.columnWidths.count - 1 else { return }
-            let delta = cgPoint.x - startPoint.x
-            let minWidth: CGFloat = 100
-            let newLeft = max(minWidth, layout.columnWidths[colIndex] + delta)
-            let newRight = max(minWidth, layout.columnWidths[colIndex + 1] - delta)
-
-            if newLeft >= minWidth && newRight >= minWidth {
-                updatedLayout.columnWidths[colIndex] = newLeft
-                updatedLayout.columnWidths[colIndex + 1] = newRight
-            }
-
-        case .horizontalDivider(let rowIndex):
-            guard rowIndex < layout.rowHeights.count - 1 else { return }
-            let delta = cgPoint.y - startPoint.y
-            let minHeight: CGFloat = 80
-            let newTop = max(minHeight, layout.rowHeights[rowIndex] + delta)
-            let newBottom = max(minHeight, layout.rowHeights[rowIndex + 1] - delta)
-
-            if newTop >= minHeight && newBottom >= minHeight {
-                updatedLayout.rowHeights[rowIndex] = newTop
-                updatedLayout.rowHeights[rowIndex + 1] = newBottom
-            }
-
-        default:
-            return
+        for overlay in overlayWindows {
+            let targetIdx = overlay.assignmentIndex(at: cgPoint)
+            overlay.setDragState(source: sourceIdx, target: (targetIdx != sourceIdx) ? targetIdx : nil)
         }
-
-        applyLayoutUpdate(updatedLayout)
     }
 
     private func handleMouseUp() {
-        finishDrag()
-    }
-
-    // MARK: - Layout Application
-
-    private func applyLayoutUpdate(_ layout: BentoLayout) {
-        let gap = layout.gapSize
-        guard let mainScreen = NSScreen.screens.first else { return }
-        let mainHeight = mainScreen.frame.height
-        let screenOrigin = CGPoint(
-            x: layout.screenFrame.origin.x,
-            y: mainHeight - layout.screenFrame.origin.y - layout.screenFrame.height
-        )
-
-        for assignment in layout.assignments {
-            var x = screenOrigin.x + gap
-            for c in 0..<assignment.col {
-                x += layout.columnWidths[c] + gap
-            }
-
-            var y = screenOrigin.y + gap
-            for r in 0..<assignment.row {
-                y += layout.rowHeights[r] + gap
-            }
-
-            let width = layout.columnWidths[min(assignment.col, layout.columnWidths.count - 1)]
-            let height = layout.rowHeights[min(assignment.row, layout.rowHeights.count - 1)]
-            let frame = CGRect(x: x, y: y, width: width, height: height)
-            windowManager.moveAndResize(window: assignment.window, to: frame)
+        guard isDragging, let sourceIdx = dragSourceIndex else {
+            isDragging = false
+            return
         }
 
+        let cgPoint = convertToCG(NSEvent.mouseLocation)
+        isDragging = false
+
+        for overlay in overlayWindows {
+            if let targetIdx = overlay.assignmentIndex(at: cgPoint), targetIdx != sourceIdx {
+                // Perform swap
+                performSwap(sourceIndex: sourceIdx, targetIndex: targetIdx)
+            }
+            overlay.setDragState(source: nil, target: nil)
+        }
+
+        dragSourceIndex = nil
+        NSCursor.arrow.set()
+    }
+
+    private func performSwap(sourceIndex: Int, targetIndex: Int) {
         for screen in NSScreen.screens {
-            if BentoLayoutState.shared.getLayout(forScreen: screen) != nil {
-                BentoLayoutState.shared.setLayout(layout, forScreen: screen)
-                for overlay in overlayWindows {
+            guard var layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { continue }
+            guard sourceIndex < layout.assignments.count, targetIndex < layout.assignments.count else { continue }
+
+            let sourceAssign = layout.assignments[sourceIndex]
+            let targetAssign = layout.assignments[targetIndex]
+
+            // Swap: move each window to the other's frame
+            windowManager.moveAndResize(window: sourceAssign.window, to: targetAssign.frame)
+            windowManager.moveAndResize(window: targetAssign.window, to: sourceAssign.frame)
+
+            // Update layout state
+            layout.assignments[sourceIndex] = WindowAssignment(
+                window: sourceAssign.window, frame: targetAssign.frame,
+                row: targetAssign.row, col: targetAssign.col
+            )
+            layout.assignments[targetIndex] = WindowAssignment(
+                window: targetAssign.window, frame: sourceAssign.frame,
+                row: sourceAssign.row, col: sourceAssign.col
+            )
+
+            BentoLayoutState.shared.setLayout(layout, forScreen: screen)
+
+            for overlay in overlayWindows {
+                if overlay.screen == screen {
                     overlay.updateLayout(layout)
                 }
-                break
             }
         }
     }
 
     // MARK: - Helpers
 
-    private func finishDrag() {
-        activeHandle = nil
-        dragStartPoint = nil
-        dragStartLayout = nil
-        NSCursor.arrow.set()
-    }
-
-    private func convertToCGCoordinates(_ nsPoint: NSPoint) -> CGPoint {
+    private func convertToCG(_ nsPoint: NSPoint) -> CGPoint {
         guard let mainScreen = NSScreen.screens.first else {
             return CGPoint(x: nsPoint.x, y: nsPoint.y)
         }
