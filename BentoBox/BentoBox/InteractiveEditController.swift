@@ -18,15 +18,20 @@ class InteractiveEditController {
 
     private let windowManager = WindowManager()
     private let layoutEngine = LayoutEngine()
+    private let screenManager = ScreenManager()
 
     // Grid editor state
     private var colProportions: [CGFloat] = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
     private var rowProportions: [CGFloat] = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
     private var currentTemplate: LayoutTemplate?
     private var currentWindows: [ManagedWindow] = []
+    private var editScreen: NSScreen?  // The screen being edited
 
     // Snapshot for revert on cancel
     private var snapshotPositions: [(window: ManagedWindow, frame: CGRect)] = []
+
+    // Pending layout — computed during edit, applied only on Done
+    private var pendingLayout: BentoLayout?
 
     func teardown() {
         deactivateEditMode()
@@ -47,21 +52,20 @@ class InteractiveEditController {
     func activateEditMode() {
         guard !isEditModeActive else { return }
 
-        let layouts = BentoLayoutState.shared.getAllLayouts()
-        guard !layouts.isEmpty else { return }
+        // Determine which screen to edit (the one with the mouse cursor)
+        editScreen = screenManager.currentScreen() ?? NSScreen.main
+        guard let screen = editScreen else { return }
+
+        // Get the layout for this specific screen
+        guard let layout = BentoLayoutState.shared.getLayout(forScreen: screen) else { return }
 
         isEditModeActive = true
 
-        // Get the current windows and their positions for snapshot
-        let firstLayout = layouts.first!
-        currentWindows = firstLayout.assignments.map { $0.window }
+        // Get only the windows on this screen
+        currentWindows = layout.assignments.map { $0.window }
 
-        snapshotPositions = []
-        for layout in layouts {
-            for assignment in layout.assignments {
-                snapshotPositions.append((window: assignment.window, frame: assignment.frame))
-            }
-        }
+        // Snapshot positions for revert
+        snapshotPositions = layout.assignments.map { (window: $0.window, frame: $0.frame) }
 
         // Determine current template
         let count = currentWindows.count
@@ -80,27 +84,31 @@ class InteractiveEditController {
         currentWindows.sort { $0.appCategory.rawValue > $1.appCategory.rawValue }
         let windowNames = currentWindows.map { $0.ownerName }
 
-        // Create overlay per screen
-        for screen in NSScreen.screens {
-            let overlay = OverlayWindow(screen: screen)
-            overlay.showEditor(
-                template: currentTemplate!,
-                windowNames: windowNames,
-                gapSize: CGFloat(Preferences.shared.gapSize),
-                colProportions: colProportions,
-                rowProportions: rowProportions
-            )
+        // Compute initial pending layout (no window moves yet)
+        recomputePendingLayout()
 
-            // Set up callbacks
-            overlay.gridEditorView.onProportionsChanged = { [weak self] cols, rows in
-                self?.handleProportionsChanged(cols: cols, rows: rows)
-            }
-            overlay.gridEditorView.onTileSwapped = { [weak self] source, target in
-                self?.handleTileSwapped(source: source, target: target)
-            }
+        // Create overlay only for the edit screen
+        let overlay = OverlayWindow(screen: screen)
+        overlay.showEditor(
+            template: currentTemplate!,
+            windowNames: windowNames,
+            gapSize: CGFloat(Preferences.shared.gapSize),
+            colProportions: colProportions,
+            rowProportions: rowProportions
+        )
 
-            overlayWindows.append(overlay)
+        // Set up callbacks
+        overlay.gridEditorView.onProportionsChanged = { [weak self] cols, rows in
+            self?.handleProportionsChanged(cols: cols, rows: rows)
         }
+        overlay.gridEditorView.onTileSwapped = { [weak self] source, target in
+            self?.handleTileSwapped(source: source, target: target)
+        }
+        overlay.gridEditorView.onTemplateChanged = { [weak self] newTemplate in
+            self?.handleTemplateChanged(newTemplate)
+        }
+
+        overlayWindows.append(overlay)
 
         // Create floating pill
         let pill = EditPillWindow()
@@ -116,7 +124,7 @@ class InteractiveEditController {
         }
         pill.onGapChanged = { [weak self] newGap in
             Preferences.shared.gapSize = newGap
-            self?.applyCurrentLayout()
+            self?.recomputePendingLayout()
             self?.refreshPill()
             self?.refreshOverlays()
         }
@@ -165,6 +173,8 @@ class InteractiveEditController {
         snapshotPositions.removeAll()
         currentWindows.removeAll()
         currentTemplate = nil
+        pendingLayout = nil
+        editScreen = nil
     }
 
     // MARK: - Actions
@@ -177,7 +187,7 @@ class InteractiveEditController {
         colProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
         rowProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
 
-        applyCurrentLayout()
+        recomputePendingLayout()
         refreshPill()
         refreshOverlays()
     }
@@ -186,14 +196,20 @@ class InteractiveEditController {
         colProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
         rowProportions = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
 
-        applyCurrentLayout()
+        recomputePendingLayout()
         refreshOverlays()
     }
 
     private func handleProportionsChanged(cols: [CGFloat], rows: [CGFloat]) {
         colProportions = cols
         rowProportions = rows
-        applyCurrentLayout()
+        recomputePendingLayout()
+        refreshOverlays()
+    }
+
+    private func handleTemplateChanged(_ newTemplate: LayoutTemplate) {
+        currentTemplate = newTemplate
+        recomputePendingLayout()
         refreshOverlays()
     }
 
@@ -203,42 +219,39 @@ class InteractiveEditController {
         // Swap windows in our list
         currentWindows.swapAt(source, target)
 
-        // Reapply layout with swapped order
-        applyCurrentLayout()
+        // Recompute pending layout with swapped order
+        recomputePendingLayout()
         refreshOverlays()
     }
 
-    private func applyCurrentLayout() {
-        guard let template = currentTemplate else { return }
+    /// Recompute the pending layout without moving any real windows.
+    private func recomputePendingLayout() {
+        guard let template = currentTemplate, let screen = editScreen else { return }
 
-        for screen in NSScreen.screens {
-            let layout = layoutEngine.computeLayout(
-                windows: currentWindows,
-                screenFrame: screen.visibleFrame,
-                gapSize: CGFloat(Preferences.shared.gapSize),
-                template: template,
-                colProportions: colProportions,
-                rowProportions: rowProportions,
-                preserveOrder: true
-            )
-
-            for assignment in layout.assignments {
-                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
-            }
-
-            BentoLayoutState.shared.setLayout(layout, forScreen: screen)
-        }
+        pendingLayout = layoutEngine.computeLayout(
+            windows: currentWindows,
+            screenFrame: screen.visibleFrame,
+            gapSize: CGFloat(Preferences.shared.gapSize),
+            template: template,
+            colProportions: colProportions,
+            rowProportions: rowProportions,
+            preserveOrder: true
+        )
     }
 
     private func applyAndExit() {
-        applyCurrentLayout()
+        // Now actually move windows to the pending layout positions
+        if let layout = pendingLayout, let screen = editScreen {
+            for assignment in layout.assignments {
+                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
+            }
+            BentoLayoutState.shared.setLayout(layout, forScreen: screen)
+        }
         deactivateEditMode()
     }
 
     private func revertAndExit() {
-        for snap in snapshotPositions {
-            windowManager.moveAndResize(window: snap.window, to: snap.frame)
-        }
+        // Since window moves are deferred, no need to revert — just close the editor
         deactivateEditMode()
     }
 

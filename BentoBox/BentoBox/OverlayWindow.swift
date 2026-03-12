@@ -74,6 +74,84 @@ struct GridGeometry {
         }
         return nil
     }
+
+    /// Hit-test for a tile edge near the given point.
+    /// Returns (tileIndex, edge) if the point is within `edgeWidth` of a tile edge.
+    /// Returns nil if the point is in the center of the tile (for drag-to-swap).
+    func tileEdgeAt(_ point: NSPoint, template: LayoutTemplate, edgeWidth: CGFloat = 10) -> (Int, GridEditorView.TileEdge)? {
+        for (i, cell) in template.cells.enumerated() {
+            let rect = rectForCell(cell)
+            guard rect.contains(point) else { continue }
+
+            // Check each edge
+            if abs(point.x - rect.minX) < edgeWidth && cell.col > 0 {
+                return (i, .left)
+            }
+            if abs(point.x - rect.maxX) < edgeWidth && (cell.col + cell.colSpan) < gridCols {
+                return (i, .right)
+            }
+            // NS coords: maxY = top, minY = bottom
+            if abs(point.y - rect.maxY) < edgeWidth && cell.row > 0 {
+                return (i, .top)
+            }
+            if abs(point.y - rect.minY) < edgeWidth && (cell.row + cell.rowSpan) < gridRows {
+                return (i, .bottom)
+            }
+        }
+        return nil
+    }
+
+    /// Find which grid column a point falls into (0..gridCols-1), or nil.
+    func gridColAt(_ x: CGFloat) -> Int? {
+        for i in 0..<gridCols {
+            if x >= colX[i] && x <= colX[i] + colW[i] {
+                return i
+            }
+        }
+        // Also check gap regions — snap to nearest column
+        if x < colX[0] { return 0 }
+        if x > colX[gridCols - 1] + colW[gridCols - 1] { return gridCols - 1 }
+        for i in 0..<(gridCols - 1) {
+            let gapStart = colX[i] + colW[i]
+            let gapEnd = colX[i + 1]
+            if x >= gapStart && x <= gapEnd {
+                return (x - gapStart) < (gapEnd - x) ? i : i + 1
+            }
+        }
+        return nil
+    }
+
+    /// Find which grid row a point falls into (0..gridRows-1), or nil.
+    /// Note: row 0 is at the top (highest y in NS coords).
+    func gridRowAt(_ y: CGFloat) -> Int? {
+        for i in 0..<gridRows {
+            if y >= rowY[i] && y <= rowY[i] + rowH[i] {
+                return i
+            }
+        }
+        // Check gaps
+        if y > rowY[0] + rowH[0] { return 0 }
+        if y < rowY[gridRows - 1] { return gridRows - 1 }
+        for i in 0..<(gridRows - 1) {
+            let gapBottom = rowY[i]
+            let gapTop = rowY[i] + rowH[i]
+            let nextTop = rowY[i + 1] + rowH[i + 1]
+            // Gap is between rowY[i] (bottom of row i visible) down to rowY[i+1] + rowH[i+1]
+            // Actually, in NS coords row 0 is top. rowY[0] is bottom-edge of row 0 (highest).
+            // The gap below row i is from rowY[i] going down to rowY[i+1] + rowH[i+1].
+            // Wait, let me reconsider. rowY[i] = bottom of row i in NS. rowH[i] = height.
+            // So top of row i = rowY[i] + rowH[i]. Bottom of row i = rowY[i].
+            // Gap between row i and row i+1 is from rowY[i] down to rowY[i+1] + rowH[i+1]?
+            // No: rowY[i+1] + rowH[i+1] should equal rowY[i] - scaledGap.
+            // Gap region: from rowY[i+1] + rowH[i+1] to rowY[i].
+            let gapLow = rowY[i + 1] + rowH[i + 1]
+            let gapHigh = rowY[i]
+            if y >= gapLow && y <= gapHigh {
+                return (y - gapLow) < (gapHigh - y) ? i + 1 : i
+            }
+        }
+        return nil
+    }
 }
 
 // MARK: - Edit Overlay Window
@@ -133,7 +211,7 @@ class OverlayWindow: NSWindow {
         gridEditorView.template = template
         gridEditorView.colProportions = colProportions
         gridEditorView.rowProportions = rowProportions
-        gridEditorView.needsDisplay = true
+        gridEditorView.animateTileTransition()
     }
 }
 
@@ -159,9 +237,18 @@ class GridEditorView: NSView {
     private var dragTargetTileIndex: Int?
     private var isDraggingTile = false
 
+    // Tile resize state
+    enum TileEdge {
+        case left, right, top, bottom
+    }
+    private var hoveredTileEdge: (Int, TileEdge)?   // (tileIndex, edge)
+    private var activeTileResize: (Int, TileEdge)?
+    private var isDraggingTileEdge = false
+
     // Callbacks
     var onProportionsChanged: (([CGFloat], [CGFloat]) -> Void)?
     var onTileSwapped: ((Int, Int) -> Void)?
+    var onTemplateChanged: ((LayoutTemplate) -> Void)?
 
     private let cellColors: [NSColor] = [
         .systemBlue, .systemIndigo, .systemTeal,
@@ -171,7 +258,66 @@ class GridEditorView: NSView {
 
     private let previewScale: CGFloat = 0.70
 
+    // Animation state
+    private var animatedTileRects: [Int: NSRect] = [:]  // tileIndex -> current animated rect
+    private var targetTileRects: [Int: NSRect] = [:]     // tileIndex -> target rect
+    private var animationTimer: Timer?
+    private let animationDuration: TimeInterval = 0.25
+    private var animationProgress: CGFloat = 1.0
+    private var animationStartRects: [Int: NSRect] = [:]
+
     override var acceptsFirstResponder: Bool { true }
+
+    /// Call this when tile positions may have changed to trigger animation.
+    func animateTileTransition() {
+        guard let template = template else { return }
+        let geo = computeGeometry()
+
+        // Save current positions as start
+        animationStartRects = animatedTileRects
+
+        // Compute new target positions
+        var newTargets: [Int: NSRect] = [:]
+        for (i, cell) in template.cells.enumerated() {
+            newTargets[i] = geo.rectForCell(cell)
+        }
+        targetTileRects = newTargets
+
+        // If we have no previous positions, snap immediately
+        if animationStartRects.isEmpty {
+            animatedTileRects = newTargets
+            needsDisplay = true
+            return
+        }
+
+        // Start animation
+        animationProgress = 0
+        animationTimer?.invalidate()
+        let interval: TimeInterval = 1.0 / 60.0
+        animationTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
+            guard let self = self else { timer.invalidate(); return }
+            self.animationProgress += CGFloat(interval / self.animationDuration)
+            if self.animationProgress >= 1.0 {
+                self.animationProgress = 1.0
+                timer.invalidate()
+                self.animationTimer = nil
+            }
+
+            // Ease-out interpolation
+            let t = 1.0 - pow(1.0 - self.animationProgress, 3)
+
+            for (i, target) in self.targetTileRects {
+                let start = self.animationStartRects[i] ?? target
+                self.animatedTileRects[i] = NSRect(
+                    x: start.origin.x + (target.origin.x - start.origin.x) * t,
+                    y: start.origin.y + (target.origin.y - start.origin.y) * t,
+                    width: start.width + (target.width - start.width) * t,
+                    height: start.height + (target.height - start.height) * t
+                )
+            }
+            self.needsDisplay = true
+        }
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -263,8 +409,15 @@ class GridEditorView: NSView {
 
         // Draw colored window tiles (if we have a template)
         if let template = template {
+            // Update target rects for non-animated access
+            if animationTimer == nil {
+                for (i, cell) in template.cells.enumerated() {
+                    animatedTileRects[i] = geo.rectForCell(cell)
+                }
+            }
+
             for (i, cell) in template.cells.enumerated() {
-                let rect = geo.rectForCell(cell)
+                let rect = animatedTileRects[i] ?? geo.rectForCell(cell)
                 let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
 
                 let baseColor = cellColors[i % cellColors.count]
@@ -283,10 +436,33 @@ class GridEditorView: NSView {
                 }
                 path.fill()
 
+                let isEdgeHover = hoveredTileEdge?.0 == i
                 let borderAlpha: CGFloat = isTarget ? 0.9 : (isHovered ? 0.6 : 0.4)
                 baseColor.withAlphaComponent(borderAlpha).setStroke()
-                path.lineWidth = isTarget ? 3 : 2
+                path.lineWidth = isTarget ? 3 : (isEdgeHover ? 3 : 2)
                 path.stroke()
+
+                // Draw edge highlight if hovering a resize edge
+                if let (edgeIdx, edge) = hoveredTileEdge, edgeIdx == i, !isDraggingDivider {
+                    let edgePath = NSBezierPath()
+                    switch edge {
+                    case .left:
+                        edgePath.move(to: NSPoint(x: rect.minX, y: rect.minY + 4))
+                        edgePath.line(to: NSPoint(x: rect.minX, y: rect.maxY - 4))
+                    case .right:
+                        edgePath.move(to: NSPoint(x: rect.maxX, y: rect.minY + 4))
+                        edgePath.line(to: NSPoint(x: rect.maxX, y: rect.maxY - 4))
+                    case .top:
+                        edgePath.move(to: NSPoint(x: rect.minX + 4, y: rect.maxY))
+                        edgePath.line(to: NSPoint(x: rect.maxX - 4, y: rect.maxY))
+                    case .bottom:
+                        edgePath.move(to: NSPoint(x: rect.minX + 4, y: rect.minY))
+                        edgePath.line(to: NSPoint(x: rect.maxX - 4, y: rect.minY))
+                    }
+                    NSColor.white.withAlphaComponent(0.8).setStroke()
+                    edgePath.lineWidth = 3
+                    edgePath.stroke()
+                }
 
                 // Window name label
                 let name = i < windowNames.count ? windowNames[i] : "Window \(i + 1)"
@@ -342,8 +518,11 @@ class GridEditorView: NSView {
 
         let prevDivider = hoveredDivider
         let prevTile = hoveredTileIndex
+        let prevEdge = hoveredTileEdge
 
         hoveredDivider = geo.dividerAt(point)
+        hoveredTileEdge = nil
+
         if let div = hoveredDivider {
             hoveredTileIndex = nil
             switch div {
@@ -351,18 +530,29 @@ class GridEditorView: NSView {
             case .row: NSCursor.resizeUpDown.set()
             }
         } else if let template = template {
-            hoveredTileIndex = geo.tileIndexAt(point, template: template)
-            if hoveredTileIndex != nil {
-                NSCursor.openHand.set()
+            // Check for tile edge first (resize), then center (swap)
+            if let edge = geo.tileEdgeAt(point, template: template) {
+                hoveredTileEdge = edge
+                hoveredTileIndex = edge.0
+                switch edge.1 {
+                case .left, .right: NSCursor.resizeLeftRight.set()
+                case .top, .bottom: NSCursor.resizeUpDown.set()
+                }
             } else {
-                NSCursor.arrow.set()
+                hoveredTileIndex = geo.tileIndexAt(point, template: template)
+                if hoveredTileIndex != nil {
+                    NSCursor.openHand.set()
+                } else {
+                    NSCursor.arrow.set()
+                }
             }
         } else {
             hoveredTileIndex = nil
             NSCursor.arrow.set()
         }
 
-        if hoveredDivider != prevDivider || hoveredTileIndex != prevTile {
+        let edgeChanged = (prevEdge?.0 != hoveredTileEdge?.0) || (prevEdge?.1 != hoveredTileEdge?.1)
+        if hoveredDivider != prevDivider || hoveredTileIndex != prevTile || edgeChanged {
             needsDisplay = true
         }
     }
@@ -371,7 +561,7 @@ class GridEditorView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         let geo = computeGeometry()
 
-        // Priority: divider first, then tile
+        // Priority: divider first, then tile edge, then tile center (swap)
         if let divider = geo.dividerAt(point) {
             activeDivider = divider
             isDraggingDivider = true
@@ -379,6 +569,17 @@ class GridEditorView: NSView {
             switch divider {
             case .column: NSCursor.resizeLeftRight.set()
             case .row: NSCursor.resizeUpDown.set()
+            }
+            needsDisplay = true
+            return
+        }
+
+        if let template = template, let edge = geo.tileEdgeAt(point, template: template) {
+            activeTileResize = edge
+            isDraggingTileEdge = true
+            switch edge.1 {
+            case .left, .right: NSCursor.resizeLeftRight.set()
+            case .top, .bottom: NSCursor.resizeUpDown.set()
             }
             needsDisplay = true
             return
@@ -429,6 +630,12 @@ class GridEditorView: NSView {
             return
         }
 
+        if isDraggingTileEdge {
+            // Visual feedback is handled by draw — nothing to track during drag
+            needsDisplay = true
+            return
+        }
+
         if isDraggingTile, let template = template {
             let geo = computeGeometry()
             let targetIdx = geo.tileIndexAt(point, template: template)
@@ -445,6 +652,77 @@ class GridEditorView: NSView {
             needsDisplay = true
         }
 
+        if isDraggingTileEdge, let (tileIdx, edge) = activeTileResize, let template = template {
+            let point = convert(event.locationInWindow, from: nil)
+            let geo = computeGeometry()
+            var cells = template.cells
+
+            guard tileIdx < cells.count else {
+                isDraggingTileEdge = false
+                activeTileResize = nil
+                return
+            }
+
+            let cell = cells[tileIdx]
+            var newCol = cell.col
+            var newRow = cell.row
+            var newColSpan = cell.colSpan
+            var newRowSpan = cell.rowSpan
+
+            switch edge {
+            case .left:
+                if let targetCol = geo.gridColAt(point.x), targetCol < cell.col + cell.colSpan {
+                    let delta = targetCol - cell.col
+                    newCol = targetCol
+                    newColSpan = cell.colSpan - delta
+                }
+            case .right:
+                if let targetCol = geo.gridColAt(point.x), targetCol >= cell.col {
+                    newColSpan = targetCol - cell.col + 1
+                }
+            case .top:
+                // In NS coords, top = maxY = lowest row index
+                if let targetRow = geo.gridRowAt(point.y), targetRow < cell.row + cell.rowSpan {
+                    let delta = targetRow - cell.row
+                    newRow = targetRow
+                    newRowSpan = cell.rowSpan - delta
+                }
+            case .bottom:
+                if let targetRow = geo.gridRowAt(point.y), targetRow >= cell.row {
+                    newRowSpan = targetRow - cell.row + 1
+                }
+            }
+
+            // Validate: at least 1 span, within grid bounds
+            if newColSpan >= 1 && newRowSpan >= 1 &&
+                newCol >= 0 && newCol + newColSpan <= LayoutTemplate.gridCols &&
+                newRow >= 0 && newRow + newRowSpan <= LayoutTemplate.gridRows {
+
+                let newCell = LayoutTemplate.CellSpec(col: newCol, row: newRow, colSpan: newColSpan, rowSpan: newRowSpan)
+
+                // Check for overlap with other tiles
+                var hasOverlap = false
+                for (j, other) in cells.enumerated() where j != tileIdx {
+                    if cellsOverlap(newCell, other) {
+                        hasOverlap = true
+                        break
+                    }
+                }
+
+                if !hasOverlap {
+                    cells[tileIdx] = newCell
+                    let newTemplate = LayoutTemplate(name: template.name, windowCount: template.windowCount, cells: cells)
+                    self.template = newTemplate
+                    onTemplateChanged?(newTemplate)
+                }
+            }
+
+            isDraggingTileEdge = false
+            activeTileResize = nil
+            needsDisplay = true
+            return
+        }
+
         if isDraggingTile, let source = dragSourceTileIndex, let target = dragTargetTileIndex {
             onTileSwapped?(source, target)
         }
@@ -452,8 +730,19 @@ class GridEditorView: NSView {
         isDraggingTile = false
         dragSourceTileIndex = nil
         dragTargetTileIndex = nil
+        isDraggingTileEdge = false
+        activeTileResize = nil
         NSCursor.arrow.set()
         needsDisplay = true
+    }
+
+    /// Check if two cell specs overlap in the grid.
+    private func cellsOverlap(_ a: LayoutTemplate.CellSpec, _ b: LayoutTemplate.CellSpec) -> Bool {
+        let aRight = a.col + a.colSpan
+        let aBottom = a.row + a.rowSpan
+        let bRight = b.col + b.colSpan
+        let bBottom = b.row + b.rowSpan
+        return a.col < bRight && aRight > b.col && a.row < bBottom && aBottom > b.row
     }
 
     override func mouseExited(with event: NSEvent) {

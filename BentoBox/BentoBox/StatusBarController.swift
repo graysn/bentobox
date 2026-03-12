@@ -10,6 +10,8 @@ class StatusBarController: NSObject {
     /// Set by AppDelegate after creation.
     var editController: InteractiveEditController?
 
+    private let menu = NSMenu()
+
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -19,11 +21,31 @@ class StatusBarController: NSObject {
                 systemSymbolName: "square.grid.2x2",
                 accessibilityDescription: "BentoBox"
             )
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            // Respond to both left and right clicks
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
-        let menu = NSMenu()
         menu.delegate = self
-        statusItem.menu = menu
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent else { return }
+
+        if event.type == .rightMouseUp {
+            // Right-click: show settings menu
+            statusItem.menu = menu
+            sender.performClick(nil)
+            // Clear menu assignment so left-click works next time
+            DispatchQueue.main.async { self.statusItem.menu = nil }
+        } else {
+            // Left-click: arrange current screen and open edit mode
+            arrangeWindows(allScreens: false)
+            DispatchQueue.main.async {
+                self.editController?.activateEditMode()
+            }
+        }
     }
 
     // MARK: - Menu Construction
