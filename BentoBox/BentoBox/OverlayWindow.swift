@@ -212,6 +212,13 @@ class OverlayWindow: NSWindow {
         gridEditorView.rowProportions = rowProportions
         gridEditorView.animateTileTransition()
     }
+
+    func updateEditorImmediate(template: LayoutTemplate, colProportions: [CGFloat], rowProportions: [CGFloat]) {
+        gridEditorView.template = template
+        gridEditorView.colProportions = colProportions
+        gridEditorView.rowProportions = rowProportions
+        gridEditorView.snapTilesToGeometry()
+    }
 }
 
 // MARK: - Grid Editor View
@@ -266,6 +273,16 @@ class GridEditorView: NSView {
     private var animationProgress: CGFloat = 1.0
     private var animationStartRects: [Int: NSRect] = [:]
 
+    // Per-tile animation state (for swap preview)
+    private struct TileAnimation {
+        var startRect: NSRect
+        var targetRect: NSRect
+        var progress: CGFloat
+    }
+    private var tileAnimations: [Int: TileAnimation] = [:]
+    private var tileAnimTimer: Timer?
+    private let tileAnimDuration: TimeInterval = 0.25
+
     override var acceptsFirstResponder: Bool { true }
 
     /// Call this when tile positions may have changed to trigger animation.
@@ -317,6 +334,62 @@ class GridEditorView: NSView {
             }
             self.needsDisplay = true
         }
+    }
+
+    /// Animate a single tile to a target rect (used for swap preview).
+    private func animateTileTo(_ tileIndex: Int, targetRect: NSRect) {
+        let startRect = animatedTileRects[tileIndex] ?? targetRect
+        tileAnimations[tileIndex] = TileAnimation(startRect: startRect, targetRect: targetRect, progress: 0)
+        ensureTileAnimTimerRunning()
+    }
+
+    private func ensureTileAnimTimerRunning() {
+        guard tileAnimTimer == nil else { return }
+        let interval: TimeInterval = 1.0 / 60.0
+        tileAnimTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
+            guard let self = self else { timer.invalidate(); return }
+            var allDone = true
+            for (idx, var anim) in self.tileAnimations {
+                anim.progress += CGFloat(interval / self.tileAnimDuration)
+                if anim.progress >= 1.0 {
+                    anim.progress = 1.0
+                } else {
+                    allDone = false
+                }
+                let t = 1.0 - pow(1.0 - anim.progress, 3)
+                self.animatedTileRects[idx] = NSRect(
+                    x: anim.startRect.origin.x + (anim.targetRect.origin.x - anim.startRect.origin.x) * t,
+                    y: anim.startRect.origin.y + (anim.targetRect.origin.y - anim.startRect.origin.y) * t,
+                    width: anim.startRect.width + (anim.targetRect.width - anim.startRect.width) * t,
+                    height: anim.startRect.height + (anim.targetRect.height - anim.startRect.height) * t
+                )
+                self.tileAnimations[idx] = anim
+            }
+            self.needsDisplay = true
+            if allDone {
+                self.tileAnimations.removeAll()
+                timer.invalidate()
+                self.tileAnimTimer = nil
+            }
+        }
+    }
+
+    /// Snap all tiles to their geometry positions immediately (no animation).
+    func snapTilesToGeometry() {
+        guard let template = template else { return }
+        let geo = computeGeometry()
+        animationTimer?.invalidate()
+        animationTimer = nil
+        tileAnimTimer?.invalidate()
+        tileAnimTimer = nil
+        tileAnimations.removeAll()
+        animatedTileRects.removeAll()
+        animationStartRects.removeAll()
+        for (i, cell) in template.cells.enumerated() {
+            animatedTileRects[i] = geo.rectForCell(cell)
+        }
+        animationProgress = 1.0
+        needsDisplay = true
     }
 
     override func updateTrackingAreas() {
@@ -409,30 +482,41 @@ class GridEditorView: NSView {
 
         // Draw colored window tiles (if we have a template)
         if let template = template {
-            // Update target rects for non-animated access
+            // Update target rects for non-animated access (skip tiles being animated by per-tile system)
             if animationTimer == nil {
                 for (i, cell) in template.cells.enumerated() {
-                    animatedTileRects[i] = geo.rectForCell(cell)
+                    if tileAnimations[i] == nil {
+                        animatedTileRects[i] = geo.rectForCell(cell)
+                    }
                 }
             }
 
             for (i, cell) in template.cells.enumerated() {
                 let rect = animatedTileRects[i] ?? geo.rectForCell(cell)
-                let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
-
                 let baseColor = cellColors[i % cellColors.count]
-                let isSource = dragSourceTileIndex == i
+                let isSource = dragSourceTileIndex == i && isDraggingTile
                 let isTarget = dragTargetTileIndex == i
+
+                // Source tile: draw as dashed outline placeholder
+                if isSource {
+                    let placeholderRect = geo.rectForCell(cell)  // Always at original position
+                    let placeholderPath = NSBezierPath(roundedRect: placeholderRect, xRadius: 8, yRadius: 8)
+                    baseColor.withAlphaComponent(0.08).setFill()
+                    placeholderPath.fill()
+                    baseColor.withAlphaComponent(0.2).setStroke()
+                    placeholderPath.lineWidth = 1.5
+                    placeholderPath.setLineDash([5, 3], count: 2, phase: 0)
+                    placeholderPath.stroke()
+                    continue
+                }
+
+                let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
                 let isHovered = hoveredTileIndex == i && !isDraggingDivider
 
                 // Fade non-active tiles when resizing
                 let isFadedForResize = isDraggingTileEdge && activeTileResize?.0 != i
 
-                if isSource {
-                    baseColor.withAlphaComponent(0.2).setFill()
-                } else if isTarget {
-                    NSColor.white.withAlphaComponent(0.4).setFill()
-                } else if isFadedForResize {
+                if isFadedForResize {
                     baseColor.withAlphaComponent(0.12).setFill()
                 } else if isHovered {
                     baseColor.withAlphaComponent(0.55).setFill()
@@ -442,9 +526,9 @@ class GridEditorView: NSView {
                 path.fill()
 
                 let isEdgeHover = hoveredTileEdge?.0 == i
-                let borderAlpha: CGFloat = isFadedForResize ? 0.15 : (isTarget ? 0.9 : (isHovered ? 0.7 : 0.5))
+                let borderAlpha: CGFloat = isFadedForResize ? 0.15 : (isHovered ? 0.7 : 0.5)
                 baseColor.withAlphaComponent(borderAlpha).setStroke()
-                path.lineWidth = isTarget ? 3 : (isEdgeHover ? 3 : 2)
+                path.lineWidth = isEdgeHover ? 3 : 2
                 path.stroke()
 
                 // Draw edge highlight if hovering a resize edge
@@ -717,10 +801,25 @@ class GridEditorView: NSView {
             return
         }
 
-        if isDraggingTile, let template = template {
+        if isDraggingTile, let template = template, let sourceIdx = dragSourceTileIndex {
             let geo = computeGeometry()
             let targetIdx = geo.tileIndexAt(point, template: template)
-            dragTargetTileIndex = (targetIdx != dragSourceTileIndex) ? targetIdx : nil
+            let newTarget = (targetIdx != sourceIdx) ? targetIdx : nil
+
+            if newTarget != dragTargetTileIndex {
+                let prevTarget = dragTargetTileIndex
+                dragTargetTileIndex = newTarget
+
+                // Animate previous target back to its own position
+                if let prev = prevTarget {
+                    animateTileTo(prev, targetRect: geo.rectForCell(template.cells[prev]))
+                }
+
+                // Animate new target to source's position (preview swap)
+                if let newT = newTarget {
+                    animateTileTo(newT, targetRect: geo.rectForCell(template.cells[sourceIdx]))
+                }
+            }
             needsDisplay = true
         }
     }
@@ -750,13 +849,31 @@ class GridEditorView: NSView {
             return
         }
 
-        if isDraggingTile, let source = dragSourceTileIndex, let target = dragTargetTileIndex {
-            onTileSwapped?(source, target)
+        if isDraggingTile {
+            if let source = dragSourceTileIndex, let target = dragTargetTileIndex {
+                // Commit the swap — callback will snap tiles to final state
+                onTileSwapped?(source, target)
+            } else if let template = template {
+                // No valid swap — animate any displaced tile back to its original position
+                let geo = computeGeometry()
+                for (i, cell) in template.cells.enumerated() {
+                    let naturalRect = geo.rectForCell(cell)
+                    if let current = animatedTileRects[i],
+                       abs(current.origin.x - naturalRect.origin.x) > 1 ||
+                       abs(current.origin.y - naturalRect.origin.y) > 1 {
+                        animateTileTo(i, targetRect: naturalRect)
+                    }
+                }
+            }
+
+            isDraggingTile = false
+            dragSourceTileIndex = nil
+            dragTargetTileIndex = nil
+            NSCursor.arrow.set()
+            needsDisplay = true
+            return
         }
 
-        isDraggingTile = false
-        dragSourceTileIndex = nil
-        dragTargetTileIndex = nil
         isDraggingTileEdge = false
         activeTileResize = nil
         NSCursor.arrow.set()
@@ -791,10 +908,13 @@ class EditPillWindow: NSWindow {
     var onSave: (() -> Void)?
 
     private var windowCount: Int = 0
+    private let pillHeight: CGFloat = 44
+    private let pillPadding: CGFloat = 6
+    private let sectionSpacing: CGFloat = 2
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 52),
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 44),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -818,14 +938,16 @@ class EditPillWindow: NSWindow {
         guard let contentView = self.contentView else { return }
         contentView.subviews.forEach { $0.removeFromSuperview() }
 
-        // Background pill
+        // Background pill with translucent material
         let pill = NSVisualEffectView(frame: contentView.bounds)
-        pill.material = .hudWindow
+        pill.material = .popover
         pill.state = .active
         pill.blendingMode = .behindWindow
         pill.wantsLayer = true
-        pill.layer?.cornerRadius = 14
+        pill.layer?.cornerRadius = 12
         pill.layer?.masksToBounds = true
+        pill.layer?.borderWidth = 0.5
+        pill.layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor
         pill.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(pill)
 
@@ -836,114 +958,160 @@ class EditPillWindow: NSWindow {
             pill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
         ])
 
-        let stack = NSStackView()
-        stack.orientation = .horizontal
-        stack.spacing = 6
-        stack.alignment = .centerY
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        pill.addSubview(stack)
+        // Main horizontal stack — symmetric padding
+        let mainStack = NSStackView()
+        mainStack.orientation = .horizontal
+        mainStack.spacing = sectionSpacing
+        mainStack.alignment = .centerY
+        mainStack.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(mainStack)
 
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: pill.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: pill.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
+            mainStack.topAnchor.constraint(equalTo: pill.topAnchor, constant: pillPadding),
+            mainStack.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -pillPadding),
+            mainStack.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: pillPadding),
+            mainStack.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -pillPadding),
         ])
 
-        // Layout template buttons
+        // --- Section 1: Layout templates ---
+        let layoutStack = NSStackView()
+        layoutStack.orientation = .horizontal
+        layoutStack.spacing = 2
+        layoutStack.alignment = .centerY
+
         let templates = LayoutTemplates.templates(for: windowCount)
         for template in templates {
             let btn = NSButton(frame: .zero)
-            btn.image = LayoutIconRenderer.icon(for: template, size: NSSize(width: 36, height: 24))
+            btn.image = LayoutIconRenderer.icon(for: template, size: NSSize(width: 32, height: 20))
             btn.imagePosition = .imageOnly
             btn.isBordered = false
             btn.wantsLayer = true
-            btn.layer?.cornerRadius = 4
+            btn.layer?.cornerRadius = 5
 
             if template.name == currentLayoutName {
-                btn.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.3).cgColor
+                btn.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.25).cgColor
+            } else {
+                btn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.04).cgColor
             }
 
             btn.target = self
             btn.action = #selector(layoutButtonClicked(_:))
             btn.tag = templates.firstIndex(of: template) ?? 0
 
-            btn.widthAnchor.constraint(equalToConstant: 38).isActive = true
-            btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
-            stack.addArrangedSubview(btn)
+            btn.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            btn.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            layoutStack.addArrangedSubview(btn)
         }
 
-        stack.addArrangedSubview(makeSeparator())
+        mainStack.addArrangedSubview(makeSection(content: layoutStack))
 
-        // Gap stepper
+        // --- Section 2: Gap stepper ---
+        let gapStack = NSStackView()
+        gapStack.orientation = .horizontal
+        gapStack.spacing = 2
+        gapStack.alignment = .centerY
+
         let gapLabel = NSTextField(labelWithString: "Gap")
-        gapLabel.font = .systemFont(ofSize: 11)
-        gapLabel.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(gapLabel)
+        gapLabel.font = .systemFont(ofSize: 10, weight: .medium)
+        gapLabel.textColor = .tertiaryLabelColor
+        gapStack.addArrangedSubview(gapLabel)
 
-        let minus = NSButton(title: "\u{2212}", target: self, action: #selector(decreaseGap))
-        minus.bezelStyle = .rounded
-        minus.controlSize = .small
-        minus.font = .systemFont(ofSize: 12, weight: .medium)
-        stack.addArrangedSubview(minus)
+        let minus = makeCompactButton(title: "\u{2212}", action: #selector(decreaseGap))
+        gapStack.addArrangedSubview(minus)
 
-        let gapValue = NSTextField(labelWithString: "\(currentGap)px")
+        let gapValue = NSTextField(labelWithString: "\(currentGap)")
         gapValue.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        gapValue.textColor = .labelColor
+        gapValue.textColor = .secondaryLabelColor
         gapValue.alignment = .center
-        gapValue.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        stack.addArrangedSubview(gapValue)
+        gapValue.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        gapStack.addArrangedSubview(gapValue)
 
-        let plus = NSButton(title: "+", target: self, action: #selector(increaseGap))
-        plus.bezelStyle = .rounded
-        plus.controlSize = .small
-        plus.font = .systemFont(ofSize: 12, weight: .medium)
-        stack.addArrangedSubview(plus)
+        let plus = makeCompactButton(title: "+", action: #selector(increaseGap))
+        gapStack.addArrangedSubview(plus)
 
-        stack.addArrangedSubview(makeSeparator())
+        mainStack.addArrangedSubview(makeSection(content: gapStack))
 
-        // Reset Grid
-        let reset = NSButton(title: "Reset", target: self, action: #selector(resetAction))
-        reset.bezelStyle = .rounded
-        reset.controlSize = .small
-        stack.addArrangedSubview(reset)
+        // --- Section 3: Actions ---
+        let actionStack = NSStackView()
+        actionStack.orientation = .horizontal
+        actionStack.spacing = 4
+        actionStack.alignment = .centerY
 
-        stack.addArrangedSubview(makeSeparator())
+        let reset = makePillButton(title: "Reset", action: #selector(resetAction))
+        actionStack.addArrangedSubview(reset)
 
-        // Cancel / Done
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelAction))
-        cancel.bezelStyle = .rounded
-        cancel.controlSize = .small
-        stack.addArrangedSubview(cancel)
+        let cancel = makePillButton(title: "Cancel", action: #selector(cancelAction))
+        actionStack.addArrangedSubview(cancel)
 
-        let done = NSButton(title: "Done", target: self, action: #selector(saveAction))
-        done.bezelStyle = .rounded
-        done.controlSize = .small
+        let done = makePillButton(title: "Done", action: #selector(saveAction), isAccent: true)
         done.keyEquivalent = "\r"
-        stack.addArrangedSubview(done)
+        actionStack.addArrangedSubview(done)
 
-        // Size to fit
-        let totalWidth = stack.fittingSize.width + 20
-        self.setContentSize(NSSize(width: totalWidth, height: 52))
+        mainStack.addArrangedSubview(makeSection(content: actionStack))
+
+        // Size to fit content exactly
+        let fittingWidth = mainStack.fittingSize.width + pillPadding * 2
+        self.setContentSize(NSSize(width: fittingWidth, height: pillHeight))
 
         // Position at top-center of the target screen (or main)
         let screen = targetScreen ?? NSScreen.main
         if let screen = screen {
-            let x = screen.frame.midX - totalWidth / 2
-            let y = screen.frame.maxY - 70
+            let x = screen.frame.midX - fittingWidth / 2
+            let y = screen.frame.maxY - 64
             self.setFrameOrigin(NSPoint(x: x, y: y))
         }
     }
 
-    private func makeSeparator() -> NSView {
-        let sep = NSView()
-        sep.wantsLayer = true
-        sep.layer?.backgroundColor = NSColor.separatorColor.cgColor
-        sep.translatesAutoresizingMaskIntoConstraints = false
-        sep.widthAnchor.constraint(equalToConstant: 1).isActive = true
-        sep.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        return sep
+    /// Wraps content in a subtle rounded section container.
+    private func makeSection(content: NSView) -> NSView {
+        let container = NSView()
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.05).cgColor
+        container.layer?.cornerRadius = 7
+        content.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(content)
+        container.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
+            content.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 5),
+            content.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -5),
+        ])
+        return container
+    }
+
+    /// Small +/- button for gap stepper.
+    private func makeCompactButton(title: String, action: Selector) -> NSButton {
+        let btn = NSButton(title: title, target: self, action: action)
+        btn.isBordered = false
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = 4
+        btn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
+        btn.font = .systemFont(ofSize: 12, weight: .medium)
+        btn.contentTintColor = .secondaryLabelColor
+        btn.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        btn.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        return btn
+    }
+
+    /// Action button (Reset, Cancel, Done).
+    private func makePillButton(title: String, action: Selector, isAccent: Bool = false) -> NSButton {
+        let btn = NSButton(title: title, target: self, action: action)
+        btn.isBordered = false
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = 5
+        btn.font = .systemFont(ofSize: 11, weight: isAccent ? .semibold : .regular)
+
+        if isAccent {
+            btn.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.7).cgColor
+            btn.contentTintColor = .white
+        } else {
+            btn.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
+            btn.contentTintColor = .labelColor
+        }
+
+        btn.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        return btn
     }
 
     private var gapSteps = [0, 4, 8, 12, 16, 20, 24, 32]
