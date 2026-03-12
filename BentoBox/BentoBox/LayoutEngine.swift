@@ -57,6 +57,11 @@ struct LayoutIconRenderer {
 }
 
 // MARK: - Template Library (8x12 grid)
+//
+// Design principles:
+// - No cell should be too wide/short or too tall/narrow (min ~3 cols × 3 rows)
+// - Layouts use staggered column/row breaks for dynamic, non-uniform grids
+// - Column splits in one row intentionally differ from the next row
 
 struct LayoutTemplates {
 
@@ -74,25 +79,29 @@ struct LayoutTemplates {
         .init(col: 0, row: 0, colSpan: 4, rowSpan: 8),
         .init(col: 4, row: 0, colSpan: 8, rowSpan: 8),
     ])
+    // Equal horizontal split (was 5/3 — the 3-row strip was too short)
     static let twoTopBottom = LayoutTemplate(name: "Top / Bottom", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 12, rowSpan: 5),
-        .init(col: 0, row: 5, colSpan: 12, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 12, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 12, rowSpan: 4),
     ])
-    static let twoTopWide = LayoutTemplate(name: "Bottom Wide", windowCount: 2, cells: [
-        .init(col: 0, row: 0, colSpan: 12, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 12, rowSpan: 5),
+    // Slightly asymmetric vertical split (was full-width 3-row strip — unusable)
+    static let twoTopWide = LayoutTemplate(name: "Golden Split", windowCount: 2, cells: [
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 8),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 8),
     ])
 
     // ── 3 Windows (6 options) ─────────────────────────────
 
+    // Even right-side split (was 5/3 — now balanced 4/4)
     static let threeLeftStack = LayoutTemplate(name: "1 Large + 2 Right", windowCount: 3, cells: [
         .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
-        .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 8, row: 4, colSpan: 4, rowSpan: 4),
     ])
+    // Even left-side split (was 5/3 — now balanced 4/4)
     static let threeRightStack = LayoutTemplate(name: "2 Left + 1 Large", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 4, rowSpan: 4),
         .init(col: 4, row: 0, colSpan: 8, rowSpan: 8),
     ])
     static let threeColumns = LayoutTemplate(name: "Three Columns", windowCount: 3, cells: [
@@ -100,29 +109,33 @@ struct LayoutTemplates {
         .init(col: 4, row: 0, colSpan: 4, rowSpan: 8),
         .init(col: 8, row: 0, colSpan: 4, rowSpan: 8),
     ])
+    // Staggered bottom: unequal widths 7/5 instead of even 6/6
     static let threeTopWide = LayoutTemplate(name: "1 Top + 2 Bottom", windowCount: 3, cells: [
         .init(col: 0, row: 0, colSpan: 12, rowSpan: 5),
-        .init(col: 0, row: 5, colSpan: 6, rowSpan: 3),
-        .init(col: 6, row: 5, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 5, colSpan: 7, rowSpan: 3),
+        .init(col: 7, row: 5, colSpan: 5, rowSpan: 3),
     ])
+    // Staggered top: unequal widths 5/7 instead of even 6/6
     static let threeBottomWide = LayoutTemplate(name: "2 Top + 1 Bottom", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 3),
-        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 5, rowSpan: 3),
+        .init(col: 5, row: 0, colSpan: 7, rowSpan: 3),
         .init(col: 0, row: 3, colSpan: 12, rowSpan: 5),
     ])
+    // Wider sidebars (was 2-col — too narrow at 320px; now 3-col = 480px)
     static let threeCenter = LayoutTemplate(name: "Center Focus", windowCount: 3, cells: [
-        .init(col: 0, row: 0, colSpan: 2, rowSpan: 8),
-        .init(col: 2, row: 0, colSpan: 8, rowSpan: 8),
-        .init(col: 10, row: 0, colSpan: 2, rowSpan: 8),
+        .init(col: 0, row: 0, colSpan: 3, rowSpan: 8),
+        .init(col: 3, row: 0, colSpan: 6, rowSpan: 8),
+        .init(col: 9, row: 0, colSpan: 3, rowSpan: 8),
     ])
 
     // ── 4 Windows (6 options) ─────────────────────────────
 
-    static let fourGrid = LayoutTemplate(name: "2x2 Grid", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 4),
-        .init(col: 6, row: 0, colSpan: 6, rowSpan: 4),
-        .init(col: 0, row: 4, colSpan: 6, rowSpan: 4),
-        .init(col: 6, row: 4, colSpan: 6, rowSpan: 4),
+    // Staggered 2×2: column break shifts between rows (7/5 top, 5/7 bottom)
+    static let fourGrid = LayoutTemplate(name: "Staggered Grid", windowCount: 4, cells: [
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 4),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 5, rowSpan: 4),
+        .init(col: 5, row: 4, colSpan: 7, rowSpan: 4),
     ])
     static let fourLeftStack3 = LayoutTemplate(name: "1 Large + 3 Stack", windowCount: 4, cells: [
         .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
@@ -130,11 +143,12 @@ struct LayoutTemplates {
         .init(col: 8, row: 3, colSpan: 4, rowSpan: 3),
         .init(col: 8, row: 6, colSpan: 4, rowSpan: 2),
     ])
+    // Staggered bottom: 5/7 instead of aligned 4/8
     static let fourTopBottomPairs = LayoutTemplate(name: "Diagonal Bento", windowCount: 4, cells: [
         .init(col: 0, row: 0, colSpan: 8, rowSpan: 5),
         .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
-        .init(col: 4, row: 5, colSpan: 8, rowSpan: 3),
+        .init(col: 0, row: 5, colSpan: 5, rowSpan: 3),
+        .init(col: 5, row: 5, colSpan: 7, rowSpan: 3),
     ])
     static let fourTallBento = LayoutTemplate(name: "Tall Bento", windowCount: 4, cells: [
         .init(col: 0, row: 0, colSpan: 6, rowSpan: 5),
@@ -142,17 +156,21 @@ struct LayoutTemplates {
         .init(col: 0, row: 5, colSpan: 6, rowSpan: 3),
         .init(col: 6, row: 3, colSpan: 6, rowSpan: 5),
     ])
-    static let fourFourColumns = LayoutTemplate(name: "Four Columns", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 8),
-        .init(col: 4, row: 0, colSpan: 2, rowSpan: 8),
-        .init(col: 6, row: 0, colSpan: 2, rowSpan: 8),
-        .init(col: 8, row: 0, colSpan: 4, rowSpan: 8),
+    // Pinwheel: staggered column breaks 7/5 top vs 5/7 bottom with unequal rows
+    // (replaces Four Columns which had 2-col panels — too narrow)
+    static let fourFourColumns = LayoutTemplate(name: "Pinwheel", windowCount: 4, cells: [
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 5),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 5, rowSpan: 3),
+        .init(col: 5, row: 5, colSpan: 7, rowSpan: 3),
     ])
-    static let fourCenterSplit = LayoutTemplate(name: "Center Split", windowCount: 4, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 6),
-        .init(col: 6, row: 0, colSpan: 6, rowSpan: 6),
-        .init(col: 0, row: 6, colSpan: 6, rowSpan: 2),
-        .init(col: 6, row: 6, colSpan: 6, rowSpan: 2),
+    // Diagonal cascade: column breaks shift across rows (5/7 ↔ 7/5)
+    // (replaces Center Split which had 2-row bottom cells — too short)
+    static let fourCenterSplit = LayoutTemplate(name: "Cascade", windowCount: 4, cells: [
+        .init(col: 0, row: 0, colSpan: 5, rowSpan: 5),
+        .init(col: 5, row: 0, colSpan: 7, rowSpan: 3),
+        .init(col: 5, row: 3, colSpan: 7, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 5, rowSpan: 3),
     ])
 
     // ── 5 Windows (6 options) ─────────────────────────────
@@ -164,40 +182,48 @@ struct LayoutTemplates {
         .init(col: 4, row: 5, colSpan: 4, rowSpan: 3),
         .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
+    // Staggered: top row 7/5, bottom row 4/5/3 — no aligned column breaks
     static let fiveTopTwoBottom3 = LayoutTemplate(name: "2 Top + 3 Bottom", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 5),
-        .init(col: 6, row: 0, colSpan: 6, rowSpan: 5),
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 5),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 4, row: 5, colSpan: 5, rowSpan: 3),
+        .init(col: 9, row: 5, colSpan: 3, rowSpan: 3),
+    ])
+    // Staggered mosaic: large panel with offset secondary panels
+    // (replaces 1 Large + 4 Stack which had a 1-row cell — unusable)
+    static let fiveLeftRight = LayoutTemplate(name: "Mosaic Wide", windowCount: 5, cells: [
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 5),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 5),
         .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
         .init(col: 4, row: 5, colSpan: 4, rowSpan: 3),
         .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
-    static let fiveLeftRight = LayoutTemplate(name: "1 Large + 4 Stack", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 8),
-        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
-        .init(col: 6, row: 3, colSpan: 6, rowSpan: 2),
-        .init(col: 6, row: 5, colSpan: 6, rowSpan: 2),
-        .init(col: 6, row: 7, colSpan: 6, rowSpan: 1),
-    ])
+    // Staggered mosaic: column breaks shift at each row boundary
+    // (replaces old Mosaic which had a 2×2 cell — too small)
     static let fiveMosaic = LayoutTemplate(name: "Mosaic", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 6, rowSpan: 6),
-        .init(col: 6, row: 0, colSpan: 6, rowSpan: 3),
-        .init(col: 6, row: 3, colSpan: 6, rowSpan: 5),
-        .init(col: 0, row: 6, colSpan: 4, rowSpan: 2),
-        .init(col: 4, row: 6, colSpan: 2, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 5),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 3),
+        .init(col: 7, row: 3, colSpan: 5, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 3, rowSpan: 3),
+        .init(col: 3, row: 5, colSpan: 4, rowSpan: 3),
     ])
+    // Staggered: top 5/4/3, bottom 7/5 — every break offset
     static let fiveThreeTop2Bottom = LayoutTemplate(name: "3 Top + 2 Bottom", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 4, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 8, row: 0, colSpan: 4, rowSpan: 5),
-        .init(col: 0, row: 5, colSpan: 6, rowSpan: 3),
-        .init(col: 6, row: 5, colSpan: 6, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 5, rowSpan: 5),
+        .init(col: 5, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 9, row: 0, colSpan: 3, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 7, rowSpan: 3),
+        .init(col: 7, row: 5, colSpan: 5, rowSpan: 3),
     ])
-    static let fiveTShape = LayoutTemplate(name: "T-Shape", windowCount: 5, cells: [
-        .init(col: 0, row: 0, colSpan: 12, rowSpan: 2),
-        .init(col: 0, row: 2, colSpan: 6, rowSpan: 6),
-        .init(col: 6, row: 2, colSpan: 6, rowSpan: 3),
-        .init(col: 6, row: 5, colSpan: 6, rowSpan: 2),
-        .init(col: 6, row: 7, colSpan: 6, rowSpan: 1),
+    // Dynamic grid: 3 equal top + 2 staggered bottom
+    // (replaces T-Shape which had 12×2 top bar and 6×1 cell — both unusable)
+    static let fiveTShape = LayoutTemplate(name: "Dynamic Grid", windowCount: 5, cells: [
+        .init(col: 0, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 4, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 8, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 5, rowSpan: 4),
+        .init(col: 5, row: 4, colSpan: 7, rowSpan: 4),
     ])
 
     // ── 6 Windows (5 options) ─────────────────────────────
@@ -210,29 +236,34 @@ struct LayoutTemplates {
         .init(col: 4, row: 4, colSpan: 4, rowSpan: 4),
         .init(col: 8, row: 4, colSpan: 4, rowSpan: 4),
     ])
+    // Staggered bento: top 5/4/3, bottom 3/5/4 — pinwheel offset
+    // (replaces old Bento which had a 4×2 cell — too short)
     static let sixBento = LayoutTemplate(name: "Bento", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 8, rowSpan: 5),
-        .init(col: 8, row: 0, colSpan: 4, rowSpan: 3),
-        .init(col: 8, row: 3, colSpan: 4, rowSpan: 2),
-        .init(col: 0, row: 5, colSpan: 4, rowSpan: 3),
-        .init(col: 4, row: 5, colSpan: 4, rowSpan: 3),
+        .init(col: 0, row: 0, colSpan: 5, rowSpan: 5),
+        .init(col: 5, row: 0, colSpan: 4, rowSpan: 5),
+        .init(col: 9, row: 0, colSpan: 3, rowSpan: 5),
+        .init(col: 0, row: 5, colSpan: 3, rowSpan: 3),
+        .init(col: 3, row: 5, colSpan: 5, rowSpan: 3),
         .init(col: 8, row: 5, colSpan: 4, rowSpan: 3),
     ])
-    static let sixLeftRight = LayoutTemplate(name: "1 Large + 5 Stack", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 8, rowSpan: 8),
-        .init(col: 8, row: 0, colSpan: 4, rowSpan: 2),
-        .init(col: 8, row: 2, colSpan: 4, rowSpan: 2),
-        .init(col: 8, row: 4, colSpan: 4, rowSpan: 2),
-        .init(col: 8, row: 6, colSpan: 4, rowSpan: 1),
-        .init(col: 8, row: 7, colSpan: 4, rowSpan: 1),
+    // Pinwheel: column breaks 5/4/3 top vs 3/5/4 bottom — all cells ≥ 3×4
+    // (replaces 1 Large + 5 Stack which had 4×1 cells — unusable)
+    static let sixLeftRight = LayoutTemplate(name: "Pinwheel", windowCount: 6, cells: [
+        .init(col: 0, row: 0, colSpan: 5, rowSpan: 4),
+        .init(col: 5, row: 0, colSpan: 4, rowSpan: 4),
+        .init(col: 9, row: 0, colSpan: 3, rowSpan: 4),
+        .init(col: 0, row: 4, colSpan: 3, rowSpan: 4),
+        .init(col: 3, row: 4, colSpan: 5, rowSpan: 4),
+        .init(col: 8, row: 4, colSpan: 4, rowSpan: 4),
     ])
+    // Staggered 3 rows: column breaks shift each row (7/5 → 5/7 → 5/7)
     static let sixThreeRows = LayoutTemplate(name: "3 Rows", windowCount: 6, cells: [
-        .init(col: 0, row: 0, colSpan: 8, rowSpan: 3),
-        .init(col: 8, row: 0, colSpan: 4, rowSpan: 3),
-        .init(col: 0, row: 3, colSpan: 4, rowSpan: 3),
-        .init(col: 4, row: 3, colSpan: 8, rowSpan: 3),
-        .init(col: 0, row: 6, colSpan: 6, rowSpan: 2),
-        .init(col: 6, row: 6, colSpan: 6, rowSpan: 2),
+        .init(col: 0, row: 0, colSpan: 7, rowSpan: 3),
+        .init(col: 7, row: 0, colSpan: 5, rowSpan: 3),
+        .init(col: 0, row: 3, colSpan: 5, rowSpan: 3),
+        .init(col: 5, row: 3, colSpan: 7, rowSpan: 3),
+        .init(col: 0, row: 6, colSpan: 5, rowSpan: 2),
+        .init(col: 5, row: 6, colSpan: 7, rowSpan: 2),
     ])
     static let sixMosaic = LayoutTemplate(name: "Mosaic", windowCount: 6, cells: [
         .init(col: 0, row: 0, colSpan: 4, rowSpan: 5),
