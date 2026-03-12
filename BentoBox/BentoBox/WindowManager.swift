@@ -113,7 +113,27 @@ class WindowManager {
         }
     }
 
+    /// Move and resize, then return the actual frame the OS gave us.
+    /// Useful for detecting minimum-size constraints.
+    func moveAndResizeReturningActual(window: ManagedWindow, to frame: CGRect) -> CGRect {
+        moveAndResize(window: window, to: frame)
+        guard let ax = window.axWindow else { return frame }
+        let actualSize = readSize(of: ax) ?? CGSize(width: frame.width, height: frame.height)
+        let actualPos = readPosition(of: ax) ?? frame.origin
+        return CGRect(origin: actualPos, size: actualSize)
+    }
+
     // MARK: - Private
+
+    /// Read the current position of an AXUIElement window.
+    private func readPosition(of element: AXUIElement) -> CGPoint? {
+        var posRef: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef)
+        guard result == .success, let posValue = posRef else { return nil }
+        var pos = CGPoint.zero
+        AXValueGetValue(posValue as! AXValue, .cgPoint, &pos)
+        return pos
+    }
 
     /// Read the current size of an AXUIElement window.
     private func readSize(of element: AXUIElement) -> CGSize? {

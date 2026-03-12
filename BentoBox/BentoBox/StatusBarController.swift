@@ -186,15 +186,52 @@ class StatusBarController: NSObject {
                 tmpl = LayoutTemplates.defaultTemplate(for: windowsOnScreen.count)
             }
 
-            let layout = layoutEngine.computeLayout(
+            var layout = layoutEngine.computeLayout(
                 windows: windowsOnScreen,
                 screenFrame: screen.visibleFrame,
                 gapSize: gap,
                 template: tmpl
             )
 
-            for assignment in layout.assignments {
-                windowManager.moveAndResize(window: assignment.window, to: assignment.frame)
+            // First pass: move all windows and read back actual sizes
+            var actualFrames: [Int: CGRect] = [:]
+            for (i, assignment) in layout.assignments.enumerated() {
+                let actual = windowManager.moveAndResizeReturningActual(window: assignment.window, to: assignment.frame)
+                actualFrames[i] = actual
+            }
+
+            // Second pass: check for overflow — if a window is bigger than its cell,
+            // try to swap it with a window in a larger cell that can shrink
+            for i in 0..<layout.assignments.count {
+                guard let actual = actualFrames[i] else { continue }
+                let requested = layout.assignments[i].frame
+                let overflowW = actual.width - requested.width
+                let overflowH = actual.height - requested.height
+
+                if overflowW > 5 || overflowH > 5 {
+                    // This window didn't fit. Find a bigger cell with a window that might fit here.
+                    for j in 0..<layout.assignments.count where j != i {
+                        let otherFrame = layout.assignments[j].frame
+                        // The other cell must be big enough for our constrained window
+                        if otherFrame.width >= actual.width - 5 && otherFrame.height >= actual.height - 5 {
+                            // Swap windows between cells
+                            let winI = layout.assignments[i].window
+                            let winJ = layout.assignments[j].window
+                            windowManager.moveAndResize(window: winI, to: otherFrame)
+                            windowManager.moveAndResize(window: winJ, to: requested)
+
+                            layout.assignments[i] = WindowAssignment(
+                                window: winJ, frame: requested,
+                                row: layout.assignments[i].row, col: layout.assignments[i].col
+                            )
+                            layout.assignments[j] = WindowAssignment(
+                                window: winI, frame: otherFrame,
+                                row: layout.assignments[j].row, col: layout.assignments[j].col
+                            )
+                            break
+                        }
+                    }
+                }
             }
 
             BentoLayoutState.shared.setLayout(layout, forScreen: screen)

@@ -51,6 +51,11 @@ struct AppCategories {
         // Terminal (often used for development)
         "com.apple.Terminal",
         "com.googlecode.iterm2",
+
+        // Apps with large minimum window sizes
+        "com.apple.systempreferences",  // System Settings
+        "com.apple.SystemPreferences",
+        "com.apple.finder",
     ]
 
     /// Bundle ID prefixes for apps that should get smaller cells.
@@ -74,9 +79,7 @@ struct AppCategories {
         "com.apple.calculator",
         "com.apple.Notes",
         "com.apple.reminders",
-        "com.apple.systempreferences",
         "com.apple.ActivityMonitor",
-        "com.apple.finder",
         "com.apple.Preview",
     ]
 

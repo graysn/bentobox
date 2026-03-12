@@ -13,13 +13,15 @@ enum HandleType {
 // MARK: - Edit Overlay Window (semi-transparent background)
 
 /// Full-screen semi-transparent overlay shown during edit mode.
-/// Draws the bento grid cells and highlights the active/hovered cell.
+/// Covers the ENTIRE screen (including menu bar / dock area) so the dark
+/// tint reaches every edge.  Bento cells are drawn on top.
 class OverlayWindow: NSWindow {
 
     private var overlayView: OverlayView!
 
     init(screen: NSScreen) {
-        let frame = screen.visibleFrame
+        // Use the full screen frame so the dark overlay reaches all edges
+        let frame = screen.frame
 
         super.init(
             contentRect: frame,
@@ -28,13 +30,15 @@ class OverlayWindow: NSWindow {
             defer: false
         )
 
-        // Create the overlay view AFTER super.init with the window's content rect
         overlayView = OverlayView(frame: NSRect(origin: .zero, size: frame.size))
         overlayView.autoresizingMask = [.width, .height]
+        // Tell the view where the window sits in NS-screen coordinates so it
+        // can convert CG-absolute cell frames into view-local drawing rects.
+        overlayView.windowOriginInScreen = frame.origin
 
         self.level = .floating
         self.isOpaque = false
-        self.backgroundColor = NSColor.black.withAlphaComponent(0.25)
+        self.backgroundColor = NSColor.black.withAlphaComponent(0.35)
         self.hasShadow = false
         self.collectionBehavior = [.canJoinAllSpaces, .stationary]
         self.ignoresMouseEvents = false
@@ -88,7 +92,8 @@ class OverlayView: NSView {
     var hoveredIndex: Int?
     var dragSourceIndex: Int?
     var dragTargetIndex: Int?
-    var hoveredHandle: HandleType? // kept for API compat
+    /// Bottom-left origin of the parent window in NS screen coordinates.
+    var windowOriginInScreen: NSPoint = .zero
 
     private let cellColors: [NSColor] = [
         .systemBlue, .systemIndigo, .systemTeal,
@@ -102,12 +107,18 @@ class OverlayView: NSView {
         let mainHeight = mainScreen.frame.height
 
         for (i, assignment) in layout.assignments.enumerated() {
-            // Convert CG coordinates (top-left origin) to NSView coordinates (bottom-left origin)
+            // Convert CG absolute frame (top-left origin) -> NS absolute -> view-local
             let cgFrame = assignment.frame
-            let nsY = mainHeight - cgFrame.origin.y - cgFrame.height
-            let rect = NSRect(x: cgFrame.origin.x, y: nsY, width: cgFrame.width, height: cgFrame.height)
 
-            // Clip to our view bounds
+            // CG -> NS absolute: flip Y
+            let nsAbsoluteY = mainHeight - cgFrame.origin.y - cgFrame.height
+
+            // NS absolute -> view-local: subtract window origin
+            let viewX = cgFrame.origin.x - windowOriginInScreen.x
+            let viewY = nsAbsoluteY - windowOriginInScreen.y
+
+            let rect = NSRect(x: viewX, y: viewY, width: cgFrame.width, height: cgFrame.height)
+
             let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
 
             // Background color
@@ -156,11 +167,6 @@ class OverlayView: NSView {
         }
         return nil
     }
-
-    /// For compat — not used in new edit mode.
-    func handleAt(point: CGPoint) -> HandleType? {
-        return nil
-    }
 }
 
 // MARK: - Floating Pill Toast (edit mode controls)
@@ -172,7 +178,6 @@ class EditPillWindow: NSWindow {
     var onCancel: (() -> Void)?
     var onSave: (() -> Void)?
 
-    private var gapStepper: GapStepperView?
     private var windowCount: Int = 0
 
     init() {
@@ -183,7 +188,8 @@ class EditPillWindow: NSWindow {
             defer: false
         )
 
-        self.level = .floating + 1
+        // Must be well above .floating so it sits above the overlay windows
+        self.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = true
@@ -306,7 +312,7 @@ class EditPillWindow: NSWindow {
         let totalWidth = stack.fittingSize.width + 24
         self.setContentSize(NSSize(width: totalWidth, height: 52))
 
-        // Position at top-center of screen
+        // Position at top-center of screen, below the menu bar
         if let screen = NSScreen.main {
             let x = screen.frame.midX - totalWidth / 2
             let y = screen.visibleFrame.maxY - 70
