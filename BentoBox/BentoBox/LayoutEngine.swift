@@ -297,13 +297,16 @@ class LayoutEngine {
 
     /// Convert a template into absolute window frames for a screen.
     /// Supports optional custom column/row proportions for the grid editor.
+    /// Convert a template into absolute window frames for a screen.
+    /// Set `preserveOrder` to true when the caller manages window order (e.g., after tile swaps).
     func computeLayout(
         windows: [ManagedWindow],
         screenFrame: CGRect,
         gapSize: CGFloat,
         template: LayoutTemplate? = nil,
         colProportions: [CGFloat]? = nil,
-        rowProportions: [CGFloat]? = nil
+        rowProportions: [CGFloat]? = nil,
+        preserveOrder: Bool = false
     ) -> BentoLayout {
         guard !windows.isEmpty else {
             return BentoLayout(
@@ -314,7 +317,7 @@ class LayoutEngine {
 
         let tmpl = template ?? LayoutTemplates.defaultTemplate(for: windows.count)
         let cgFrame = convertScreenFrame(screenFrame)
-        let sorted = windows.sorted { $0.appCategory.rawValue > $1.appCategory.rawValue }
+        let sorted = preserveOrder ? windows : windows.sorted { $0.appCategory.rawValue > $1.appCategory.rawValue }
 
         let gridCols = LayoutTemplate.gridCols
         let gridRows = LayoutTemplate.gridRows

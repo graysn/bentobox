@@ -38,25 +38,9 @@ struct GridGeometry {
         return colX[i + 1] - scaledGap / 2
     }
 
-    /// Center point of the gap between row j and row j+1.
-    func rowDividerY(_ j: Int) -> CGFloat {
-        return rowY[j] + rowH[j] + scaledGap - scaledGap / 2
-        // rowY[j] is bottom of row j; the gap below extends scaledGap pixels
-        // Actually: the gap is between bottom of row j and top of row j+1
-        // bottom of row j = rowY[j], top of row j+1 = rowY[j+1] + rowH[j+1]
-        // gap center = (rowY[j] + rowY[j+1] + rowH[j+1]) / 2
-        // Simpler: rowY[j+1] + rowH[j+1] is the top of row j+1.
-        // The gap between row j and j+1 is between rowY[j] and (rowY[j+1] + rowH[j+1])
-        // center = rowY[j] - scaledGap / 2 ... hmm
-    }
-
-    /// Returns the divider center Y between row j and j+1.
+    /// Center point of the gap between row j and row j+1 (in NS view coords).
+    /// Row 0 is at the top; the gap below row j is at rowY[j] - scaledGap/2.
     func rowDividerCenterY(_ j: Int) -> CGFloat {
-        // Gap is between bottom of row j (rowY[j]) and top of row j+1 (rowY[j+1] + rowH[j+1])
-        // But row j+1 starts at rowY[j+1] and extends upward by rowH[j+1]
-        // In NS coords (y up), row 0 is at the top.
-        // rowY[j] is the bottom of row j, rowY[j+1] + rowH[j+1] should equal rowY[j] - scaledGap
-        // gap center = rowY[j] - scaledGap / 2
         return rowY[j] - scaledGap / 2
     }
 
@@ -161,8 +145,8 @@ class GridEditorView: NSView {
     var windowNames: [String] = []
     var gapSize: CGFloat = 16
 
-    var colProportions: [CGFloat] = Array(repeating: 1.0 / 6.0, count: 6)
-    var rowProportions: [CGFloat] = Array(repeating: 1.0 / 5.0, count: 5)
+    var colProportions: [CGFloat] = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
+    var rowProportions: [CGFloat] = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
 
     // Interaction state
     private var hoveredDivider: GridDivider?
@@ -360,11 +344,11 @@ class GridEditorView: NSView {
         let prevTile = hoveredTileIndex
 
         hoveredDivider = geo.dividerAt(point)
-        if hoveredDivider != nil {
+        if let div = hoveredDivider {
             hoveredTileIndex = nil
-            NSCursor.resizeLeftRight.set()
-            if case .row = hoveredDivider! {
-                NSCursor.resizeUpDown.set()
+            switch div {
+            case .column: NSCursor.resizeLeftRight.set()
+            case .row: NSCursor.resizeUpDown.set()
             }
         } else if let template = template {
             hoveredTileIndex = geo.tileIndexAt(point, template: template)
@@ -392,7 +376,10 @@ class GridEditorView: NSView {
             activeDivider = divider
             isDraggingDivider = true
             dragStartPoint = point
-            NSCursor.closedHand.set()
+            switch divider {
+            case .column: NSCursor.resizeLeftRight.set()
+            case .row: NSCursor.resizeUpDown.set()
+            }
             needsDisplay = true
             return
         }

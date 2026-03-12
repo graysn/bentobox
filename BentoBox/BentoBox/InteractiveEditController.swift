@@ -20,8 +20,8 @@ class InteractiveEditController {
     private let layoutEngine = LayoutEngine()
 
     // Grid editor state
-    private var colProportions: [CGFloat] = Array(repeating: 1.0 / 6.0, count: 6)
-    private var rowProportions: [CGFloat] = Array(repeating: 1.0 / 5.0, count: 5)
+    private var colProportions: [CGFloat] = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridCols), count: LayoutTemplate.gridCols)
+    private var rowProportions: [CGFloat] = Array(repeating: 1.0 / CGFloat(LayoutTemplate.gridRows), count: LayoutTemplate.gridRows)
     private var currentTemplate: LayoutTemplate?
     private var currentWindows: [ManagedWindow] = []
 
@@ -194,6 +194,7 @@ class InteractiveEditController {
         colProportions = cols
         rowProportions = rows
         applyCurrentLayout()
+        refreshOverlays()
     }
 
     private func handleTileSwapped(source: Int, target: Int) {
@@ -217,7 +218,8 @@ class InteractiveEditController {
                 gapSize: CGFloat(Preferences.shared.gapSize),
                 template: template,
                 colProportions: colProportions,
-                rowProportions: rowProportions
+                rowProportions: rowProportions,
+                preserveOrder: true
             )
 
             for assignment in layout.assignments {
