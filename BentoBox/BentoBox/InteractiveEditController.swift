@@ -223,7 +223,9 @@ class InteractiveEditController {
 
         // Recompute pending layout with swapped order
         recomputePendingLayout()
-        refreshOverlays()
+
+        // Snap tiles to final state (no animation — the preview already showed the swap)
+        refreshOverlaysSnap()
     }
 
     /// Recompute the pending layout without moving any real windows.
@@ -274,6 +276,22 @@ class InteractiveEditController {
             overlay.gridEditorView.windowNames = windowNames
             overlay.gridEditorView.gapSize = CGFloat(Preferences.shared.gapSize)
             overlay.updateEditor(
+                template: template,
+                colProportions: colProportions,
+                rowProportions: rowProportions
+            )
+        }
+    }
+
+    /// Refresh overlays without animation — snaps tiles to final state immediately.
+    private func refreshOverlaysSnap() {
+        guard let template = currentTemplate else { return }
+        let windowNames = currentWindows.map { $0.ownerName }
+
+        for overlay in overlayWindows {
+            overlay.gridEditorView.windowNames = windowNames
+            overlay.gridEditorView.gapSize = CGFloat(Preferences.shared.gapSize)
+            overlay.updateEditorImmediate(
                 template: template,
                 colProportions: colProportions,
                 rowProportions: rowProportions
