@@ -7,13 +7,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var interactiveEditController: InteractiveEditController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Check accessibility permissions on launch
-        if !AccessibilityHelper.checkAndRequestPermission() {
-            // Show alert but continue — user can grant later
-            AccessibilityHelper.showPermissionAlert()
-        }
+        // Ensure we run as a menu-bar-only app (no Dock icon)
+        NSApp.setActivationPolicy(.accessory)
 
-        // Set up the menu bar
+        // Set up the menu bar status item FIRST so it's visible immediately
         statusBarController = StatusBarController()
 
         // Set up interactive edit mode (⌃⌥ to activate)
@@ -21,6 +18,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Register global keyboard shortcut ⌃⌥⌘B
         registerGlobalHotkey()
+
+        // Check accessibility permissions after UI is set up.
+        // This avoids blocking status bar creation with a modal alert.
+        DispatchQueue.main.async {
+            if !AccessibilityHelper.checkAndRequestPermission() {
+                // Briefly activate so the alert is visible above other windows
+                NSApp.activate(ignoringOtherApps: true)
+                AccessibilityHelper.showPermissionAlert()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
